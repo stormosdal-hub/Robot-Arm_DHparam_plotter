@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DH Parameter Sandbox</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="app">
+  <div id="panel">
+    <div class="panel-title">
+      <h1><span>⬡</span> DH Parameter Sandbox</h1>
+      <div class="sub" id="subtitle">Three.js · 6-DOF · Interactive</div>
+    </div>
+
+    <!-- DH Parameters & Joint Limits -->
+    <div class="card">
+      <div class="card-head"><span class="icon" style="color:#4488ff">◈</span> DH Parameters & Joint Limits</div>
+      <div class="dh-grid" id="dhGrid"></div>
+      <div class="btn-row">
+        <button class="btn btn-add" id="btnAdd">+ Add Joint</button>
+        <button class="btn btn-remove" id="btnRemove">− Remove</button>
+      </div>
+      <div class="btn-row-file">
+        <button class="btn-file save" id="btnSave">💾 Save</button>
+        <button class="btn-file load" id="btnLoad">📂 Load</button>
+        <button class="btn-file export" id="btnExport">⬇ Export</button>
+        <button class="btn-file import" id="btnImport">⬆ Import</button>
+        <button class="btn-file clear" id="btnClear">✕ Clear</button>
+      </div>
+      <input type="file" id="fileImport" accept=".json" style="display:none">
+    </div>
+
+    <!-- Tab System: Joint Space vs Task Space -->
+    <div class="card">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="joint">◈ Joint Space</button>
+        <button class="tab-btn" data-tab="task">◈ Task Space (IK)</button>
+      </div>
+
+      <div class="tab-content active" id="tab-joint">
+        <div id="sliderContainer"></div>
+      </div>
+
+      <div class="tab-content" id="tab-task">
+        <div class="ts-section-label">Position (meters)</div>
+        <div id="tsPositionSliders"></div>
+        <div class="task-orient-mode">
+          <span class="ts-section-label" style="margin:0">Orientation Mode</span>
+          <div class="tab-bar" id="taskOrientationModeBar">
+            <button class="tab-btn active" id="btnOrientTool" data-orient-mode="tool">TCP Local</button>
+            <button class="tab-btn" id="btnOrientWorld" data-orient-mode="world">World RPY</button>
+          </div>
+        </div>
+        <div class="ts-section-label">Orientation (degrees)</div>
+        <div id="tsOrientationSliders"></div>
+        <div id="ikStatus" class="ik-status ok">
+          <div class="ik-dot"></div>
+          <span id="ikStatusText">IK Ready</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Visual Settings -->
+    <div class="card">
+      <div class="card-head"><span class="icon" style="color:#9467bd">◈</span> Visual</div>
+      <div class="vis-row">
+        <span class="vlabel">Zoom</span>
+        <input type="range" id="visZoom" min="0.2" max="5" step="0.1" value="1.0">
+        <span class="vval" id="visZoomVal">1.000</span>
+      </div>
+      <div class="vis-row">
+        <span class="vlabel">Thickness</span>
+        <input type="range" id="visThick" min="0.005" max="0.08" step="0.001" value="0.025">
+        <span class="vval" id="visThickVal">0.025</span>
+      </div>
+      <div class="vis-row">
+        <span class="vlabel">Axis Len</span>
+        <input type="range" id="visAxis" min="0.03" max="0.4" step="0.01" value="0.12">
+        <span class="vval" id="visAxisVal">0.120</span>
+      </div>
+      <div class="vis-row">
+        <span class="vlabel">Frame Thk</span>
+        <input type="range" id="visFrame" min="0.001" max="0.03" step="0.001" value="0.002">
+        <span class="vval" id="visFrameVal">0.002</span>
+      </div>
+      <div class="check-row">
+        <label><input type="checkbox" id="chkGrid" checked> Grid</label>
+        <label><input type="checkbox" id="chkDrop" checked> Drop Lines</label>
+        <label><input type="checkbox" id="chkVertGrid"> Vert Grids</label>
+        <label><input type="checkbox" id="chkClaw" checked> Claw</label>
+        <label><input type="checkbox" id="chkWorkspace"> Workspace</label>
+      </div>
+
+      <!-- Workspace controls -->
+      <div class="ws-controls hidden" id="wsControls">
+        <div class="vis-row">
+          <span class="vlabel">WS Res</span>
+          <input type="range" id="wsRes" min="6" max="40" step="1" value="16">
+          <span class="vval" id="wsResVal">16</span>
+        </div>
+        <div class="vis-row">
+          <span class="vlabel">Dot Size</span>
+          <input type="range" id="wsDotSize" min="1" max="10" step="0.5" value="3">
+          <span class="vval" id="wsDotSizeVal">3.0</span>
+        </div>
+        <div class="vis-row">
+          <span class="vlabel">Opacity</span>
+          <input type="range" id="wsOpacity" min="0.05" max="0.8" step="0.05" value="0.35">
+          <span class="vval" id="wsOpacityVal">0.35</span>
+        </div>
+        <button class="ws-btn" id="wsComputeBtn">⟳ Compute Workspace</button>
+        <div class="ws-status done" id="wsStatus" style="display:none;"></div>
+
+        <!-- Layered view -->
+        <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e6c8bc;">
+          <div class="check-row" style="margin-top:0; margin-bottom: 8px;">
+            <label><input type="checkbox" id="chkLayered"> Layered View</label>
+          </div>
+          <div class="ws-layer-controls hidden" id="wsLayerControls">
+            <div class="vis-row">
+              <span class="vlabel">Radius</span>
+              <input type="range" id="wsRadius" min="0" max="1" step="0.001" value="0.5">
+              <span class="vval" id="wsRadiusVal">0.500 m</span>
+            </div>
+            <div class="vis-row">
+              <span class="vlabel">Band</span>
+              <input type="range" id="wsBand" min="0.005" max="0.3" step="0.005" value="0.04">
+              <span class="vval" id="wsBandVal">0.040 m</span>
+            </div>
+            <div class="ws-status done" id="wsLayerInfo" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TCP Card -->
+    <div class="card tcp-card">
+      <div class="card-head"><span class="icon" style="color:#ff8c00">◈</span> Tool Center Point (TCP)</div>
+      <div class="ts-section-label">Position Offset</div>
+      <div id="tcpPositionInputs"></div>
+      <div class="ts-section-label" style="margin-top:6px">Orientation Offset</div>
+      <div id="tcpOrientationInputs"></div>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn" id="btnTcpReset" style="color:#ff8c00">↺ Reset TCP</button>
+      </div>
+    </div>
+
+    <!-- End-Effector -->
+    <div class="card ee-card">
+      <div class="card-head"><span class="icon">◈</span> End-Effector</div>
+      <div class="ee-row-label">Flange</div>
+      <div class="ee-vals">
+        <div class="axis"><div class="alabel">X</div><div class="aval" id="eeX">0.0000</div><div class="aunit">m</div></div>
+        <div class="axis"><div class="alabel">Y</div><div class="aval" id="eeY">0.0000</div><div class="aunit">m</div></div>
+        <div class="axis"><div class="alabel">Z</div><div class="aval" id="eeZ">0.0000</div><div class="aunit">m</div></div>
+      </div>
+      <div class="ee-row-label" style="color:#ff8c00">TCP</div>
+      <div class="ee-vals">
+        <div class="axis"><div class="alabel" style="color:#ff8c00">X</div><div class="aval" id="tcpX">0.0000</div><div class="aunit">m</div></div>
+        <div class="axis"><div class="alabel" style="color:#ff8c00">Y</div><div class="aval" id="tcpY">0.0000</div><div class="aunit">m</div></div>
+        <div class="axis"><div class="alabel" style="color:#ff8c00">Z</div><div class="aval" id="tcpZ">0.0000</div><div class="aunit">m</div></div>
+      </div>
+    </div>
+
+    <div class="hint" id="taskHint">Arrow Keys on active slider ±0.1° · Tool X/Y/Z rotate around TCP axes · Task Space uses Damped Least-Squares IK</div>
+  </div>
+
+  <div id="viewport">
+    <div class="scene-notice" id="ikLimitNotice"></div>
+    <div class="overlay-card">
+      <details id="matrixDetails">
+        <summary class="card-head" style="cursor: pointer; padding: 14px; margin-bottom: 0;">
+          <span class="icon" style="color:#ff8844">◈</span> Transformation Matrices
+        </summary>
+        <div id="matricesContainer" style="padding: 0 14px 14px 14px; display: flex; flex-direction: column;"></div>
+      </details>
+    </div>
+    <div class="view-axis-widget" id="viewAxisWidget" aria-hidden="true">
+      <div class="view-axis-title">World Axis</div>
+      <div class="view-axis-stage" id="viewAxisStage">
+        <span class="view-axis-line axis-line-x" id="viewAxisLineX"></span>
+        <span class="view-axis-line axis-line-y" id="viewAxisLineY"></span>
+        <span class="view-axis-line axis-line-z" id="viewAxisLineZ"></span>
+        <span class="view-axis-label axis-label-x" id="viewAxisLabelX">X</span>
+        <span class="view-axis-label axis-label-y" id="viewAxisLabelY">Y</span>
+        <span class="view-axis-label axis-label-z" id="viewAxisLabelZ">Z</span>
+        <span class="view-axis-origin"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Three.js must load first (needed by all modules that create 3D objects) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<!-- Application scripts — loaded in dependency order -->
+<script src="js/constants.js"></script>  <!-- DH namespace + constants       -->
+<script src="js/state.js"></script>      <!-- shared state + app registry    -->
+<script src="js/math.js"></script>       <!-- DH matrices, FK, Euler angles  -->
+<script src="js/scene.js"></script>      <!-- Three.js scene, camera, orbit  -->
+<script src="js/ik.js"></script>         <!-- numerical IK solver            -->
+<script src="js/arm.js"></script>        <!-- 3D arm visualization           -->
+<script src="js/workspace-sampler.js"></script>  <!-- workspace dot cloud sampler    -->
+<script src="js/ui.js"></script>         <!-- UI: tables, sliders, settings  -->
+<script src="js/storage.js"></script>    <!-- save / load / export / import  -->
+<script src="js/main.js"></script>       <!-- wiring + animation loop        -->
+
+</body>
+</html>
