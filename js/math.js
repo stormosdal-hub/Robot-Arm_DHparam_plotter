@@ -16,12 +16,17 @@ DH.dhMatrix = function(a, alphaDeg, d, thetaDeg) {
   );
 };
 
+// The angle that goes into the DH matrix: joint angle plus zero offset
+DH.dhTheta = function(joint) {
+  return joint.theta + (joint.offset || 0);
+};
+
 DH.fkChain = function(jts) {
   var out = [new THREE.Matrix4().identity()];
   var T = new THREE.Matrix4().identity();
   for (var i = 0; i < jts.length; i++) {
     var j = jts[i];
-    T.multiply(DH.dhMatrix(j.a, j.alpha, j.d, j.theta));
+    T.multiply(DH.dhMatrix(j.a, j.alpha, j.d, DH.dhTheta(j)));
     out.push(T.clone());
   }
   return out;

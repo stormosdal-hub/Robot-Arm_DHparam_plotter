@@ -13,15 +13,19 @@ DH.JOINT_COLORS = [
 
 DH.STORAGE_KEY = 'dhSandbox_savedConfig';
 
-// ABB IRB 120. Limits are on theta, so where the DH zero differs from ABB's zero they are shifted:
-// J2: theta = ABB axis 2 - 90, so ABB's -110..110 becomes -200..20.
+// Joint fields:
+//   theta  = joint angle q: what the slider, the limits and a datasheet mean (kept as "theta" so old saves load)
+//   offset = zero offset: the DH theta when the joint reads 0
+//   DH theta = theta + offset, see DH.dhTheta()
+//
+// ABB IRB 120. The limits are ABB's datasheet values, unchanged.
 DH.DEFAULT_JOINTS = [
-  { a: 0.000, alpha: -90.0, d: 0.290, theta:   0.0, minTheta: -165, maxTheta: 165 },
-  { a: 0.270, alpha:   0.0, d: 0.000, theta: -90.0, minTheta: -200, maxTheta:  20 },
-  { a: 0.070, alpha: -90.0, d: 0.000, theta:   0.0, minTheta: -110, maxTheta:  70 },
-  { a: 0.000, alpha:  90.0, d: 0.302, theta:   0.0, minTheta: -160, maxTheta: 160 },
-  { a: 0.000, alpha: -90.0, d: 0.000, theta: -90.0, minTheta: -120, maxTheta: 120 },
-  { a: 0.000, alpha:   0.0, d: 0.072, theta:   0.0, minTheta: -400, maxTheta: 400 },
+  { a: 0.000, alpha: -90.0, d: 0.290, offset:   0.0, theta:   0.0, minTheta: -165, maxTheta: 165 },
+  { a: 0.270, alpha:   0.0, d: 0.000, offset: -90.0, theta:   0.0, minTheta: -110, maxTheta: 110 },
+  { a: 0.070, alpha: -90.0, d: 0.000, offset:   0.0, theta:   0.0, minTheta: -110, maxTheta:  70 },
+  { a: 0.000, alpha:  90.0, d: 0.302, offset:   0.0, theta:   0.0, minTheta: -160, maxTheta: 160 },
+  { a: 0.000, alpha: -90.0, d: 0.000, offset:   0.0, theta: -90.0, minTheta: -120, maxTheta: 120 },
+  { a: 0.000, alpha:   0.0, d: 0.072, offset:   0.0, theta:   0.0, minTheta: -400, maxTheta: 400 },
 ];
 
 DH.DEFAULT_SETTINGS = {

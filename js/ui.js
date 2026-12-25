@@ -15,15 +15,18 @@
     if (el) el.checked = !!checked;
   }
 
+  var JOINT_FIELDS = ['a', 'alpha', 'd', 'offset', 'theta', 'minTheta', 'maxTheta'];
+
+  // Short enough for a narrow column: no trailing zeros
   function formatJointField(joint, field) {
-    var isLimit = field === 'minTheta' || field === 'maxTheta';
-    return isLimit ? String(parseFloat(joint[field].toFixed(3))) : joint[field].toFixed(3);
+    var decimals = field === 'a' || field === 'd' ? 5 : field === 'theta' ? 2 : 3;
+    return String(parseFloat(joint[field].toFixed(decimals)));
   }
 
   function syncJointEditorInputs(i) {
     var joint = state.joints[i];
     if (!joint) return;
-    ['a', 'alpha', 'd', 'theta', 'minTheta', 'maxTheta'].forEach(function(field) {
+    JOINT_FIELDS.forEach(function(field) {
       var inp = document.querySelector('.dh-input[data-joint="' + i + '"][data-field="' + field + '"]');
       if (!inp || document.activeElement === inp) return;
       inp.value = formatJointField(joint, field);
@@ -177,7 +180,7 @@
     var readout = document.getElementById('readout-' + i);
     if (readout) readout.textContent = j.theta.toFixed(1) + '\u00b0';
     var inp = document.querySelector('.dh-input.theta[data-joint="' + i + '"]');
-    if (inp && document.activeElement !== inp) inp.value = j.theta.toFixed(3);
+    if (inp && document.activeElement !== inp) inp.value = formatJointField(j, 'theta');
   };
 
   DH.syncTaskFromFK = function() {
@@ -281,7 +284,7 @@
     app.rebuildArm();
   }
 
-  // a, alpha, d and theta update live. Limits wait until the number is finished: half-typed
+  // a, alpha, d, the zero offset and the joint angle update live. Limits wait until the number is finished: half-typed
   // limits ("1" on the way to "150") would push the joint angle or the other limit around.
   function onDHInput(e) {
     var val = parseFloat(e.target.value);
@@ -318,10 +321,20 @@
   function buildDHTable() {
     var g = document.getElementById('dhGrid');
     g.innerHTML = '';
-    ['', 'a', '\u03b1\u00b0', 'd', '\u03b8\u00b0', 'min\u00b0', 'max\u00b0'].forEach(function(h) {
+    [
+      ['', ''],
+      ['a', 'Link length (m)'],
+      ['\u03b1\u00b0', 'Link twist'],
+      ['d', 'Link offset (m)'],
+      ['zero\u00b0', 'Zero offset: the DH angle \u03b8 when the joint reads 0'],
+      ['q\u00b0', 'Joint angle, as on the slider and in a datasheet. DH angle \u03b8 = q + zero'],
+      ['min\u00b0', 'Lowest joint angle q'],
+      ['max\u00b0', 'Highest joint angle q'],
+    ].forEach(function(h) {
       var d = document.createElement('div');
       d.className = 'col-head';
-      d.textContent = h;
+      d.textContent = h[0];
+      d.title = h[1];
       g.appendChild(d);
     });
 
@@ -333,12 +346,13 @@
       label.textContent = 'J' + (i + 1);
       g.appendChild(label);
 
-      ['a', 'alpha', 'd', 'theta', 'minTheta', 'maxTheta'].forEach(function(field) {
+      JOINT_FIELDS.forEach(function(field) {
         var inp = document.createElement('input');
         inp.type = 'number';
-        inp.step = (field === 'alpha' || field === 'theta' || field === 'minTheta' || field === 'maxTheta') ? '1' : '0.01';
+        inp.step = field === 'a' || field === 'd' ? '0.01' : '1';
         var cls = 'dh-input';
         if (field === 'theta') cls += ' theta';
+        if (field === 'offset') cls += ' offset';
         if (field === 'minTheta' || field === 'maxTheta') cls += ' limit';
         inp.className = cls;
         inp.value = formatJointField(j, field);
@@ -402,7 +416,7 @@
           state.joints[idx].theta = val;
           ro.textContent = val.toFixed(1) + '\u00b0';
           var inp = document.querySelector('.dh-input.theta[data-joint="' + idx + '"]');
-          if (inp && document.activeElement !== inp) inp.value = val.toFixed(3);
+          if (inp && document.activeElement !== inp) inp.value = formatJointField(state.joints[idx], 'theta');
           app.rebuildArm();
         };
       })(i, readout));
@@ -631,7 +645,7 @@
     state.joints.forEach(function(j, i) {
       var grid = document.getElementById('matrix-grid-' + i);
       if (!grid) return;
-      var mat = DH.dhMatrix(j.a, j.alpha, j.d, j.theta);
+      var mat = DH.dhMatrix(j.a, j.alpha, j.d, DH.dhTheta(j));
       var els = mat.elements;
       var cells = grid.children;
       for (var row = 0; row < 4; row++) {

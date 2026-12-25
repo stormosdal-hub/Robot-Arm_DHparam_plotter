@@ -7,6 +7,7 @@
   var POSITIVE_ARC_COLOR = '#bf0202';
   var NEGATIVE_ARC_COLOR = '#00ffff';
   var LIMIT_BLINK_BASE_COLOR = '#ffff00';
+  var OFFSET_ARC_COLOR = '#6b5f58';
 
   DH.blinkingArcMaterials = [];
   DH.updateBlinkingArcHighlights = function(timeMs) {
@@ -225,29 +226,36 @@
       addCone(zDir, '#4488ff', isActiveFrame);
 
       // ── Rotation Arc ──
-      if (i < joints.length && Math.abs(joints[i].theta) > 0.1) {
-        var thetaRad = joints[i].theta * DH.DEG2RAD;
-        var arcRadius = axisLen * 0.35;
-        var arcCenter = origin.clone().add(zDir.clone().multiplyScalar(0.75));
-        var xHat = xDir.clone().normalize();
-        var yHat = yDir.clone().normalize();
-
-        var segments = Math.max(12, Math.floor(Math.abs(joints[i].theta) / 4));
-        var arcPts = [];
-        for (var s = 0; s <= segments; s++) {
-          var ang = (s / segments) * thetaRad;
-          arcPts.push(arcCenter.clone()
+      // Grey: the zero offset, from the X axis to where the joint reads 0. Coloured: the joint angle from there.
+      var arcRadius = axisLen * 0.35;
+      var arcCenter = origin.clone().add(zDir.clone().multiplyScalar(0.75));
+      var arcPoints = function(fromDeg, sweepDeg) {
+        var xHat = xDir.clone().normalize(), yHat = yDir.clone().normalize();
+        var count = Math.max(12, Math.floor(Math.abs(sweepDeg) / 4)), pts = [];
+        for (var s = 0; s <= count; s++) {
+          var ang = (fromDeg + (s / count) * sweepDeg) * DH.DEG2RAD;
+          pts.push(arcCenter.clone()
             .add(xHat.clone().multiplyScalar(arcRadius * Math.cos(ang)))
             .add(yHat.clone().multiplyScalar(arcRadius * Math.sin(ang)))
           );
         }
+        return pts;
+      };
+      var addArcTube = function(pts, radius, material) {
+        var curve = new THREE.CatmullRomCurve3(pts);
+        DH.armGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length - 1, radius, 8, false), material));
+      };
 
+      if (i < joints.length && Math.abs(joints[i].offset || 0) > 0.1) {
+        addArcTube(arcPoints(0, joints[i].offset), frameThick, new THREE.MeshBasicMaterial({ color: OFFSET_ARC_COLOR }));
+      }
+
+      if (i < joints.length && Math.abs(joints[i].theta) > 0.1) {
+        var arcPts = arcPoints(joints[i].offset || 0, joints[i].theta);
         var arcColor = joints[i].theta >= 0 ? POSITIVE_ARC_COLOR : NEGATIVE_ARC_COLOR;
-        var curve = new THREE.CatmullRomCurve3(arcPts);
         var tubeRadius = isActiveFrame ? (frameThick * 3) : frameThick;
-        var tubeGeo = new THREE.TubeGeometry(curve, segments, tubeRadius, 8, false);
         var arcTubeMaterial = new THREE.MeshBasicMaterial({ color: arcColor });
-        DH.armGroup.add(new THREE.Mesh(tubeGeo, arcTubeMaterial));
+        addArcTube(arcPts, tubeRadius, arcTubeMaterial);
 
         var lastPt = arcPts[arcPts.length - 1];
         var prevPt = arcPts[arcPts.length - 2];

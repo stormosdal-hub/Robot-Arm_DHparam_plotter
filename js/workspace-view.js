@@ -27,7 +27,7 @@
     var s = state.settings, e = tcp.elements;
     return {
       fixed: JSON.stringify([
-        state.joints.map(function(j) { return [j.a, j.alpha, j.d, j.minTheta, j.maxTheta]; }),
+        state.joints.map(function(j) { return [j.a, j.alpha, j.d, j.offset, j.minTheta, j.maxTheta]; }),
         state.tcp, s.wsMode, s.wsAboveFloor, s.wsDetail,
       ]),
       rot: s.wsMode === 'any' ? [] : s.wsMode === 'spin' ? [e[8], e[9], e[10]]
@@ -221,7 +221,7 @@
     if (!isFinite(zlo)) { zlo = 0; zhi = F.reach; }
     var padz = (zhi - zlo) * 0.03;
     if (s.wsSide && F.count) {
-      var r = Math.hypot(p[0], p[1]), az = r > 0.005 ? Math.atan2(p[1], p[0]) : state.joints[0].theta * DH.DEG2RAD;
+      var r = Math.hypot(p[0], p[1]), az = r > 0.005 ? Math.atan2(p[1], p[0]) : DH.dhTheta(state.joints[0]) * DH.DEG2RAD;
       drawSlice('side', new THREE.Vector3(0, 0, 0), new THREE.Vector3(Math.cos(az), Math.sin(az), 0),
         new THREE.Vector3(0, 0, 1), -ext, ext, zlo - padz, zhi + padz);
     } else dispose('side');

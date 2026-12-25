@@ -20,6 +20,7 @@
     this.a = new Float64Array(n); this.d = new Float64Array(n);
     this.ca = new Float64Array(n); this.sa = new Float64Array(n);
     this.lo = new Float64Array(n); this.hi = new Float64Array(n);
+    this.off = new Float64Array(n);          // zero offsets: DH theta = q + off
     this.free = new Uint8Array(n);           // range >= 360 deg: limit never blocks
     this.q0 = new Float64Array(n);
     for (var i = 0; i < n; i++) {
@@ -29,6 +30,7 @@
       this.lo[i] = j.minTheta * RAD; this.hi[i] = j.maxTheta * RAD;
       this.free[i] = this.hi[i] - this.lo[i] >= TWO_PI - 1e-9 ? 1 : 0;
       this.q0[i] = j.theta * RAD;
+      this.off[i] = (j.offset || 0) * RAD;
     }
     this.tool = tcpRowMajor;                 // [r00 r01 r02 x  r10 r11 r12 y  r20 r21 r22 z]
     this.p = new Float64Array(3);            // TCP position
@@ -55,7 +57,7 @@
     for (var i = 0; i < this.n; i++) {
       this.z[i*3]=zx; this.z[i*3+1]=zy; this.z[i*3+2]=zz;
       this.o[i*3]=px; this.o[i*3+1]=py; this.o[i*3+2]=pz;
-      var c=Math.cos(q[i]), s=Math.sin(q[i]), ca=this.ca[i], sa=this.sa[i], a=this.a[i], d=this.d[i];
+      var th=q[i]+this.off[i], c=Math.cos(th), s=Math.sin(th), ca=this.ca[i], sa=this.sa[i], a=this.a[i], d=this.d[i];
       var nx=xx*c+yx*s, ny=xy*c+yy*s, nz=xz*c+yz*s;          // new X axis
       var mx=yx*c-xx*s, my=yy*c-xy*s, mz=yz*c-xz*s;          // Y before the twist
       px+=nx*a+zx*d; py+=ny*a+zy*d; pz+=nz*a+zz*d;

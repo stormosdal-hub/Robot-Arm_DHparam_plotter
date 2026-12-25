@@ -31,6 +31,7 @@ DH.normalizeJoint = function(joint) {
     a: DH.numOr(safe.a, 0),
     alpha: DH.numOr(safe.alpha, 0),
     d: DH.numOr(safe.d, 0),
+    offset: DH.numOr(safe.offset, 0),          // missing in older saves
     theta: DH.clamp(DH.numOr(safe.theta, 0), minTheta, maxTheta),
     minTheta: minTheta,
     maxTheta: maxTheta,
