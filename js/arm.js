@@ -282,7 +282,7 @@
       var finalTransform = transforms[transforms.length - 1];
       var clawGroup = new THREE.Group();
       clawGroup.applyMatrix4(finalTransform);
-      var t = thickness;
+      var t = DH.CLAW_SIZE;
       var clawMat = new THREE.MeshStandardMaterial({ color: '#555555', metalness: 0.8, roughness: 0.3 });
 
       var base = new THREE.Mesh(new THREE.BoxGeometry(t*2.5, t*1.5, t*0.8), clawMat);
@@ -398,5 +398,6 @@
 
     app.updateMatricesUI(dhTransforms);
     DH.rebuildTargetMarker();
+    DH.updateWorkspace();
   };
 })()

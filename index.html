@@ -19,6 +19,7 @@
     <div class="card">
       <div class="card-head"><span class="icon" style="color:#4488ff">◈</span> DH Parameters & Joint Limits</div>
       <div class="dh-grid" id="dhGrid"></div>
+      <div class="dh-note" id="dhNote" role="status"></div>
       <div class="btn-row">
         <button class="btn btn-add" id="btnAdd">+ Add Joint</button>
         <button class="btn btn-remove" id="btnRemove">− Remove</button>
@@ -96,42 +97,43 @@
 
       <!-- Workspace controls -->
       <div class="ws-controls hidden" id="wsControls">
-        <div class="vis-row">
-          <span class="vlabel">WS Res</span>
-          <input type="range" id="wsRes" min="6" max="40" step="1" value="16">
-          <span class="vval" id="wsResVal">16</span>
+        <div class="ws-q">Where can the tool go, holding</div>
+        <div class="tab-bar ws-tabs" id="wsModeBar">
+          <button class="tab-btn" data-ws-mode="exact" title="Exactly the orientation the tool has now">This angle</button>
+          <button class="tab-btn" data-ws-mode="spin" title="Same pointing direction, free to spin about the tool axis">Any spin</button>
+          <button class="tab-btn" data-ws-mode="any" title="Every point it can touch, at whatever orientation">Any angle</button>
         </div>
-        <div class="vis-row">
-          <span class="vlabel">Dot Size</span>
-          <input type="range" id="wsDotSize" min="1" max="10" step="0.5" value="3">
-          <span class="vval" id="wsDotSizeVal">3.0</span>
+        <div class="check-row">
+          <label><input type="checkbox" id="chkWsSide"> Side slice</label>
+          <label><input type="checkbox" id="chkWsLevel"> Level slice</label>
+          <label><input type="checkbox" id="chkWsShell"> Shell</label>
+          <label><input type="checkbox" id="chkWsFloor"> Above floor</label>
         </div>
-        <div class="vis-row">
-          <span class="vlabel">Opacity</span>
-          <input type="range" id="wsOpacity" min="0.05" max="0.8" step="0.05" value="0.35">
-          <span class="vval" id="wsOpacityVal">0.35</span>
+        <div class="ws-legend"><span>Joint at its stop</span><i></i><span>Room to spare</span></div>
+
+        <div class="ts-section-label">Distance to the limit from here (mm)</div>
+        <div class="ws-travel"><b style="color:#d34b43">X</b><span id="wsNegX">–</span><div class="ws-track"><i id="wsDotX" style="background:#d34b43"></i></div><span id="wsPosX">–</span></div>
+        <div class="ws-travel"><b style="color:#4f8a2e">Y</b><span id="wsNegY">–</span><div class="ws-track"><i id="wsDotY" style="background:#4f8a2e"></i></div><span id="wsPosY">–</span></div>
+        <div class="ws-travel"><b style="color:#3b63ff">Z</b><span id="wsNegZ">–</span><div class="ws-track"><i id="wsDotZ" style="background:#3b63ff"></i></div><span id="wsPosZ">–</span></div>
+
+        <div class="ws-stats">
+          <div><b id="wsVolume">–</b><span>litres</span></div>
+          <div><b id="wsReach">–</b><span>mm radius</span></div>
+          <div><b id="wsHeight">–</b><span>mm height</span></div>
         </div>
-        <button class="ws-btn" id="wsComputeBtn">⟳ Compute Workspace</button>
+        <div class="ws-compare" id="wsCompare" style="display:none"></div>
+        <button class="ws-btn" id="wsPin">Pin to compare</button>
         <div class="ws-status done" id="wsStatus" style="display:none;"></div>
 
-        <!-- Layered view -->
-        <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e6c8bc;">
-          <div class="check-row" style="margin-top:0; margin-bottom: 8px;">
-            <label><input type="checkbox" id="chkLayered"> Layered View</label>
-          </div>
-          <div class="ws-layer-controls hidden" id="wsLayerControls">
-            <div class="vis-row">
-              <span class="vlabel">Radius</span>
-              <input type="range" id="wsRadius" min="0" max="1" step="0.001" value="0.5">
-              <span class="vval" id="wsRadiusVal">0.500 m</span>
-            </div>
-            <div class="vis-row">
-              <span class="vlabel">Band</span>
-              <input type="range" id="wsBand" min="0.005" max="0.3" step="0.005" value="0.04">
-              <span class="vval" id="wsBandVal">0.040 m</span>
-            </div>
-            <div class="ws-status done" id="wsLayerInfo" style="display:none;"></div>
-          </div>
+        <div class="vis-row" style="margin-top:8px">
+          <span class="vlabel">Detail</span>
+          <input type="range" id="wsDetail" min="32" max="96" step="8" value="72">
+          <span class="vval" id="wsDetailVal">72</span>
+        </div>
+        <div class="vis-row">
+          <span class="vlabel">Shell</span>
+          <input type="range" id="wsOpacity" min="0.05" max="0.8" step="0.05" value="0.35">
+          <span class="vval" id="wsOpacityVal">0.35</span>
         </div>
       </div>
     </div>
@@ -144,7 +146,8 @@
       <div class="ts-section-label" style="margin-top:6px">Orientation Offset</div>
       <div id="tcpOrientationInputs"></div>
       <div class="btn-row" style="margin-top:8px">
-        <button class="btn" id="btnTcpReset" style="color:#ff8c00">↺ Reset TCP</button>
+        <button class="btn" id="btnTcpClaw" style="color:#c26a00">At claw tip</button>
+        <button class="btn" id="btnTcpFlange" style="color:#c26a00">At flange</button>
       </div>
     </div>
 
@@ -165,7 +168,7 @@
       </div>
     </div>
 
-    <div class="hint" id="taskHint">Arrow Keys on active slider ±0.1° · Tool X/Y/Z rotate around TCP axes · Task Space uses Damped Least-Squares IK</div>
+    <div class="hint" id="taskHint">Arrow keys on a slider: ±0.1° or ±1 mm · Tool X/Y/Z rotate around TCP axes · Task Space uses Damped Least-Squares IK</div>
   </div>
 
   <div id="viewport">
@@ -201,9 +204,10 @@
 <script src="js/state.js"></script>      <!-- shared state + app registry    -->
 <script src="js/math.js"></script>       <!-- DH matrices, FK, Euler angles  -->
 <script src="js/scene.js"></script>      <!-- Three.js scene, camera, orbit  -->
-<script src="js/ik.js"></script>         <!-- numerical IK solver            -->
+<script src="js/workspace-engine.js"></script>  <!-- arm solver + reachability    -->
+<script src="js/ik.js"></script>         <!-- IK for Task Space              -->
 <script src="js/arm.js"></script>        <!-- 3D arm visualization           -->
-<script src="js/workspace-sampler.js"></script>  <!-- workspace dot cloud sampler    -->
+<script src="js/workspace-view.js"></script>    <!-- workspace slices and shell   -->
 <script src="js/ui.js"></script>         <!-- UI: tables, sliders, settings  -->
 <script src="js/storage.js"></script>    <!-- save / load / export / import  -->
 <script src="js/main.js"></script>       <!-- wiring + animation loop        -->

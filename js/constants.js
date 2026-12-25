@@ -13,12 +13,14 @@ DH.JOINT_COLORS = [
 
 DH.STORAGE_KEY = 'dhSandbox_savedConfig';
 
+// ABB IRB 120. Limits are on theta, so where the DH zero differs from ABB's zero they are shifted:
+// J2: theta = ABB axis 2 - 90, so ABB's -110..110 becomes -200..20.
 DH.DEFAULT_JOINTS = [
   { a: 0.000, alpha: -90.0, d: 0.290, theta:   0.0, minTheta: -165, maxTheta: 165 },
-  { a: 0.270, alpha:   0.0, d: 0.000, theta: -90.0, minTheta: -110, maxTheta: 110 },
+  { a: 0.270, alpha:   0.0, d: 0.000, theta: -90.0, minTheta: -200, maxTheta:  20 },
   { a: 0.070, alpha: -90.0, d: 0.000, theta:   0.0, minTheta: -110, maxTheta:  70 },
   { a: 0.000, alpha:  90.0, d: 0.302, theta:   0.0, minTheta: -160, maxTheta: 160 },
-  { a: 0.000, alpha:  90.0, d: 0.000, theta:  90.0, minTheta: -120, maxTheta: 120 },
+  { a: 0.000, alpha: -90.0, d: 0.000, theta: -90.0, minTheta: -120, maxTheta: 120 },
   { a: 0.000, alpha:   0.0, d: 0.072, theta:   0.0, minTheta: -400, maxTheta: 400 },
 ];
 
@@ -35,13 +37,22 @@ DH.DEFAULT_SETTINGS = {
   showClaw: true,
   clawAngle: 30,
   showWorkspace: false,
-  wsResolution: 16,
-  wsDotSize: 3,
+  wsMode: 'exact',
+  wsSide: true,
+  wsLevel: false,
+  wsShell: true,
+  wsAboveFloor: true,
+  wsDetail: 72,
   wsOpacity: 0.35,
 };
 
-DH.DEFAULT_TCP = { x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 };
+// Fixed claw size, so the fingertips stay put when the Thickness slider moves
+DH.CLAW_SIZE = 0.025;
+DH.CLAW_TIP = 5.1 * DH.CLAW_SIZE;   // flange to fingertips along Z, see the claw in arm.js
 DH.CLAW_OPEN_ANGLE = 60;
+
+DH.FLANGE_TCP = { x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 };
+DH.DEFAULT_TCP = { x: 0, y: 0, z: DH.CLAW_TIP, roll: 0, pitch: 0, yaw: 0 };
 
 DH.PLASMA_STOPS = [
   [0.050383, 0.029803, 0.527975],

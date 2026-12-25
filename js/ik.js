@@ -1,9 +1,19 @@
 // ═══════════════════════════════════════════════════════════
-//  Numerical IK — Damped Least-Squares Jacobian
+//  Inverse Kinematics — Damped Least-Squares with retries
+//
+//  Uses the same solver as the workspace view (DH.wsEngine.Arm), so a
+//  target inside the workspace shape is one this can reach.
+//   1. Continue from the current pose, so dragging stays smooth.
+//   2. If that gets stuck, try other elbow / wrist poses and take the
+//      one closest to where the arm is now.
+//   3. If nothing works, move as near as possible, holding the tool angle.
 // ═══════════════════════════════════════════════════════════
 
 (function() {
   var state = DH.state, app = DH.app;
+  var POS_TOL = 0.0005, ORI_TOL = 0.002;      // metres, radians
+  var RETRIES = 60, TWO_PI = Math.PI * 2;
+  var PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
   function collectJointLimitHits(joints) {
     var eps = 0.05;
@@ -19,183 +29,123 @@
     return hits;
   }
 
-  function computeJacobian(jts) {
-    var n = jts.length;
-    var J = [];
-    for (var i = 0; i < 6; i++) J.push(new Float64Array(n));
-
-    var eps = 1e-5;
-    var tcpOff = DH.getTCPOffsetMatrix();
-    var T0 = DH.fkChain(jts);
-    var eeT0 = T0[T0.length - 1].clone().multiply(tcpOff);
-    var p0 = DH.matPos(eeT0);
-    var rot0 = DH.getRotationMatrix(eeT0);
-
-    for (var j = 0; j < n; j++) {
-      var saved = jts[j].theta;
-      jts[j].theta = saved + eps;
-
-      var Tp = DH.fkChain(jts);
-      var eeTp = Tp[Tp.length - 1].clone().multiply(tcpOff);
-      var pp = DH.matPos(eeTp);
-      var rotP = DH.getRotationMatrix(eeTp);
-      var rotDelta = DH.rotationVectorFromMatrices(rotP, rot0);
-
-      J[0][j] = (pp[0] - p0[0]) / (eps * DH.DEG2RAD);
-      J[1][j] = (pp[1] - p0[1]) / (eps * DH.DEG2RAD);
-      J[2][j] = (pp[2] - p0[2]) / (eps * DH.DEG2RAD);
-      J[3][j] = rotDelta[0] / (eps * DH.DEG2RAD);
-      J[4][j] = rotDelta[1] / (eps * DH.DEG2RAD);
-      J[5][j] = rotDelta[2] / (eps * DH.DEG2RAD);
-
-      jts[j].theta = saved;
-    }
-    return J;
+  function halton(index, base) {
+    var f = 1, r = 0;
+    while (index > 0) { f /= base; r += f * (index % base); index = Math.floor(index / base); }
+    return r;
   }
 
-  function solveLinear(A, b, n) {
-    var M = [];
-    for (var i = 0; i < n; i++) {
-      M.push(new Float64Array(n + 1));
-      for (var jj = 0; jj < n; jj++) M[i][jj] = A[i][jj];
-      M[i][n] = b[i];
+  function randomPose(arm, index, q) {         // evenly spread and repeatable
+    for (var i = 0; i < arm.n; i++) {
+      q[i] = arm.lo[i] + halton(index, PRIMES[i % PRIMES.length]) * (arm.hi[i] - arm.lo[i]);
     }
-    // Bug #1 fix: renamed inner loop variables to avoid var-hoisting shadow
-    for (var col = 0; col < n; col++) {
-      var maxRow = col, maxVal = Math.abs(M[col][col]);
-      for (var pRow = col + 1; pRow < n; pRow++) {
-        if (Math.abs(M[pRow][col]) > maxVal) { maxVal = Math.abs(M[pRow][col]); maxRow = pRow; }
-      }
-      if (maxVal < 1e-12) return null;
-      if (maxRow !== col) { var tmp = M[col]; M[col] = M[maxRow]; M[maxRow] = tmp; }
-      for (var eRow = col + 1; eRow < n; eRow++) {
-        var factor = M[eRow][col] / M[col][col];
-        for (var kk = col; kk <= n; kk++) M[eRow][kk] -= factor * M[col][kk];
-      }
-    }
-    var x = new Float64Array(n);
-    for (var bRow = n - 1; bRow >= 0; bRow--) {
-      x[bRow] = M[bRow][n];
-      for (var sj = bRow + 1; sj < n; sj++) x[bRow] -= M[bRow][sj] * x[sj];
-      x[bRow] /= M[bRow][bRow];
-    }
-    return x;
   }
 
-  function solveIK(targetPos, targetRot, maxIter, tolerance) {
+  function reach(arm, q, t, rot, mode) {
+    if (!arm.solve(q, t.x, t.y, t.z, rot, mode, POS_TOL, ORI_TOL, 60, true)) return false;
+    var fine = Float64Array.from(q);           // polish; keep it only if it lands
+    if (arm.solve(fine, t.x, t.y, t.z, rot, mode, 1e-6, 1e-5, 8, true)) q.set(fine);
+    return true;
+  }
+
+  // Joints with a full turn or more of range: use the turn nearest to where the joint is now
+  function nearestTurn(arm, q, from) {
+    for (var i = 0; i < arm.n; i++) {
+      if (!arm.free[i]) continue;
+      var v = q[i] + TWO_PI * Math.round((from[i] - q[i]) / TWO_PI);
+      if (v > arm.hi[i]) v -= TWO_PI;
+      if (v < arm.lo[i]) v += TWO_PI;
+      if (v >= arm.lo[i] && v <= arm.hi[i]) q[i] = v;
+    }
+  }
+
+  function solveFromOtherPoses(arm, from, t, rot, mode) {
+    var best = null, bestMove = Infinity, q = new Float64Array(arm.n);
+    for (var s = 1; s <= RETRIES; s++) {
+      randomPose(arm, s + 20, q);
+      if (!reach(arm, q, t, rot, mode)) continue;
+      nearestTurn(arm, q, from);
+      var move = 0;
+      for (var k = 0; k < arm.n; k++) move = Math.max(move, Math.abs(q[k] - from[k]));
+      if (move < bestMove) { bestMove = move; best = Float64Array.from(q); }
+    }
+    return best;
+  }
+
+  // Out of reach: step downhill until it stops improving. Orientation counts extra, so the arm
+  // slides along the edge of its workspace instead of tilting the tool.
+  function descend(arm, from, t, rot, mode) {
+    var q = Float64Array.from(from), trial = new Float64Array(arm.n), cost = Infinity;
+    var lever = arm.lever;
+    arm.lever = lever * 6;
+    arm.damp = 0.2;
+    for (var it = 0; it < 80; it++) {
+      trial.set(q);
+      if (it > 0) arm.solve(trial, t.x, t.y, t.z, rot, mode, 0, 0, 1, true);
+      else arm.solve(trial, t.x, t.y, t.z, rot, mode, 0, 0, 0, true);
+      var c = arm.posErr * arm.posErr + (mode === 'any' ? 0 : Math.pow(arm.lever * arm.oriErr, 2));
+      if (c < cost) {
+        var gain = cost - c;
+        q.set(trial); cost = c; arm.damp = Math.max(arm.damp * 0.4, 1e-3);
+        if (gain < 1e-10) break;
+      } else {
+        arm.damp *= 5;
+        if (arm.damp > 1e4) break;
+      }
+    }
+    arm.lever = lever;
+    arm.damp = 0.02;
+    return { q: q, cost: Math.sqrt(cost) };
+  }
+
+  // Descending from here can end in a dead end, so a few other starts are tried too. One of those
+  // is only used when it is clearly nearer; otherwise the arm would twitch while you drag.
+  function closest(arm, from, t, rot, mode) {
+    var here = descend(arm, from, t, rot, mode), best = here, q = new Float64Array(arm.n);
+    for (var s = 1; s <= 16; s++) {
+      randomPose(arm, s + 20, q);
+      var other = descend(arm, q, t, rot, mode);
+      if (other.cost < best.cost) best = other;
+    }
+    if (best.cost > here.cost * 0.85 - 0.01) return here.q;
+    nearestTurn(arm, best.q, from);
+    return best.q;
+  }
+
+  function solveIK(t, targetMatrix) {
     var joints = state.joints;
-    var n = joints.length;
-    if (n === 0) return;
+    if (joints.length === 0) return;
 
-    var lambda = 0.5;
-    var posWeight = 1.0, oriWeight = 0.3;
-    var W = [posWeight, posWeight, posWeight, oriWeight, oriWeight, oriWeight];
-    var useOri = n >= 6;
-    var taskDim = useOri ? 6 : 3;
+    var arm = new DH.wsEngine.Arm(joints, DH.matToRowMajor(DH.getTCPOffsetMatrix()));
+    var mode = joints.length >= 6 ? 'exact' : 'any';       // fewer joints cannot hold a full orientation
+    var m = DH.matToRowMajor(targetMatrix);
+    var rot = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
 
-    for (var iter = 0; iter < maxIter; iter++) {
-      var T = DH.fkChain(joints);
-      var eeT = T[T.length - 1].clone().multiply(DH.getTCPOffsetMatrix());
-      var eePos = DH.matPos(eeT);
-      var eeRot = DH.getRotationMatrix(eeT);
-
-      // Bug #2 fix: compute raw (unweighted) errors first for convergence checking
-      var rawErr = new Float64Array(6);
-      rawErr[0] = targetPos[0] - eePos[0];
-      rawErr[1] = targetPos[1] - eePos[1];
-      rawErr[2] = targetPos[2] - eePos[2];
-
-      if (useOri) {
-        var rotErr = DH.rotationVectorFromMatrices(targetRot, eeRot);
-        rawErr[3] = rotErr[0];
-        rawErr[4] = rotErr[1];
-        rawErr[5] = rotErr[2];
-      }
-
-      // Raw errors used for convergence — unaffected by weights
-      var posErr = Math.sqrt(rawErr[0]*rawErr[0] + rawErr[1]*rawErr[1] + rawErr[2]*rawErr[2]);
-      var oriErr = 0;
-      if (useOri) oriErr = Math.sqrt(rawErr[3]*rawErr[3] + rawErr[4]*rawErr[4] + rawErr[5]*rawErr[5]);
-
-      if (posErr < tolerance && oriErr < tolerance * 2) {
-        state.ikConverged = true;
-        state.ikError = posErr;
-        state.ikOriError = oriErr;
-        state.ikLimitHits = [];
-        return;
-      }
-
-      // Weighted error vector passed to the solver
-      var err = new Float64Array(taskDim);
-      for (var i = 0; i < taskDim; i++) err[i] = rawErr[i] * W[i];
-
-      // Bug #3 note: Jacobian is computed in m/deg for position rows.
-      // dTheta below is multiplied by RAD2DEG to produce degree deltas — units cancel correctly.
-      var J = computeJacobian(joints);
-      for (var i = 0; i < taskDim; i++)
-        for (var j = 0; j < n; j++) J[i][j] *= W[i];
-
-      var JJt = [];
-      for (var i = 0; i < taskDim; i++) {
-        JJt.push(new Float64Array(taskDim));
-        for (var j = 0; j < taskDim; j++) {
-          var sum = 0;
-          for (var k = 0; k < n; k++) sum += J[i][k] * J[j][k];
-          JJt[i][j] = sum + (i === j ? lambda * lambda : 0);
-        }
-      }
-
-      var y = solveLinear(JJt, err, taskDim);
-      if (!y) {
-        state.ikConverged = false;
-        state.ikError = posErr;
-        state.ikOriError = oriErr;
-        state.ikLimitHits = collectJointLimitHits(joints);
-        return;
-      }
-
-      var dTheta = new Float64Array(n);
-      for (var j = 0; j < n; j++) {
-        var sum = 0;
-        for (var i = 0; i < taskDim; i++) sum += J[i][j] * y[i];
-        dTheta[j] = sum * DH.RAD2DEG;
-      }
-
-      var maxStep = 5.0, maxDT = 0;
-      for (var j = 0; j < n; j++) maxDT = Math.max(maxDT, Math.abs(dTheta[j]));
-      var scale = maxDT > maxStep ? maxStep / maxDT : 1.0;
-
-      for (var j = 0; j < n; j++) {
-        joints[j].theta += dTheta[j] * scale;
-        joints[j].theta = Math.max(joints[j].minTheta, Math.min(joints[j].maxTheta, joints[j].theta));
-      }
+    var from = arm.q0, q = Float64Array.from(from);
+    state.ikSwitched = false;
+    if (reach(arm, q, t, rot, mode)) {
+      nearestTurn(arm, q, from);
+    } else {
+      var other = solveFromOtherPoses(arm, from, t, rot, mode);
+      state.ikSwitched = !!other;
+      q = other || closest(arm, from, t, rot, mode);
     }
 
-    // Final error
-    var Tfin = DH.fkChain(joints);
-    var eeTfin = Tfin[Tfin.length - 1].clone().multiply(DH.getTCPOffsetMatrix());
-    var eePosF = DH.matPos(eeTfin);
-    state.ikError = Math.sqrt(
-      Math.pow(targetPos[0]-eePosF[0],2) + Math.pow(targetPos[1]-eePosF[1],2) + Math.pow(targetPos[2]-eePosF[2],2)
-    );
-    var finalOriErr = 0;
-    if (n >= 6) {
-      var eeRotF = DH.getRotationMatrix(eeTfin);
-      var finalRotErr = DH.rotationVectorFromMatrices(targetRot, eeRotF);
-      finalOriErr = Math.sqrt(
-        finalRotErr[0] * finalRotErr[0] +
-        finalRotErr[1] * finalRotErr[1] +
-        finalRotErr[2] * finalRotErr[2]
-      );
+    for (var i = 0; i < joints.length; i++) {
+      joints[i].theta = DH.clamp(q[i] * DH.RAD2DEG, joints[i].minTheta, joints[i].maxTheta);
     }
-    state.ikConverged = state.ikError < tolerance * 10 && finalOriErr < tolerance * 20;
-    state.ikOriError = finalOriErr;
+
+    arm.fk(q);
+    state.ikError = Math.hypot(t.x - arm.p[0], t.y - arm.p[1], t.z - arm.p[2]);
+    var trace = 0;
+    for (var k = 0; k < 9; k++) trace += arm.R[k] * rot[k];
+    state.ikOriError = mode === 'exact' ? Math.acos(DH.clamp((trace - 1) / 2, -1, 1)) : 0;
+    state.ikConverged = state.ikError <= POS_TOL * 1.01 && state.ikOriError <= ORI_TOL * 1.5;
     state.ikLimitHits = state.ikConverged ? [] : collectJointLimitHits(joints);
   }
 
   DH.runIK = function() {
-    var tt = state.taskTarget;
-    solveIK([tt.x, tt.y, tt.z], DH.getTaskTargetOrientationMatrix(), 100, 0.0005);
+    solveIK(state.taskTarget, DH.getTaskTargetOrientationMatrix());
     for (var i = 0; i < state.joints.length; i++) app.syncJointUI(i);
     app.updateIKStatus();
     app.rebuildArm();

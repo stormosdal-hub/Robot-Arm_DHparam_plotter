@@ -70,8 +70,12 @@ DH.normalizeSettings = function(settings) {
     showClaw: safe.showClaw != null ? !!safe.showClaw : DH.DEFAULT_SETTINGS.showClaw,
     clawAngle: DH.numOr(safe.clawAngle, DH.DEFAULT_SETTINGS.clawAngle),
     showWorkspace: safe.showWorkspace != null ? !!safe.showWorkspace : DH.DEFAULT_SETTINGS.showWorkspace,
-    wsResolution: Math.max(6, Math.round(DH.numOr(safe.wsResolution, DH.DEFAULT_SETTINGS.wsResolution))),
-    wsDotSize: DH.numOr(safe.wsDotSize, DH.DEFAULT_SETTINGS.wsDotSize),
+    wsMode: ['exact', 'spin', 'any'].indexOf(safe.wsMode) >= 0 ? safe.wsMode : DH.DEFAULT_SETTINGS.wsMode,
+    wsSide: safe.wsSide != null ? !!safe.wsSide : DH.DEFAULT_SETTINGS.wsSide,
+    wsLevel: safe.wsLevel != null ? !!safe.wsLevel : DH.DEFAULT_SETTINGS.wsLevel,
+    wsShell: safe.wsShell != null ? !!safe.wsShell : DH.DEFAULT_SETTINGS.wsShell,
+    wsAboveFloor: safe.wsAboveFloor != null ? !!safe.wsAboveFloor : DH.DEFAULT_SETTINGS.wsAboveFloor,
+    wsDetail: DH.clamp(Math.round(DH.numOr(safe.wsDetail, DH.DEFAULT_SETTINGS.wsDetail)), 24, 96),
     wsOpacity: DH.clamp(DH.numOr(safe.wsOpacity, DH.DEFAULT_SETTINGS.wsOpacity), 0.01, 1),
   };
 };
@@ -90,6 +94,7 @@ DH.resetIKState = function() {
   DH.state.ikError = 0;
   DH.state.ikOriError = 0;
   DH.state.ikLimitHits = [];
+  DH.state.ikSwitched = false;
 };
 
 DH.state = {
@@ -105,18 +110,11 @@ DH.state = {
   ikError: 0,
   ikOriError: 0,
   ikLimitHits: [],
+  ikSwitched: false,   // IK had to jump to another elbow / wrist pose
   activeJointIndex: null,
 
   // Workspace
-  wsPointsMesh: null,
-  wsRawPositions: null,
-  wsRadii: null,
-  wsRadiusMin: 0,
-  wsRadiusMax: 1,
-  wsLayered: false,
-  wsComputeToken: 0,
-  wsComputing: false,
-  wsRefreshTimer: null,
+  ws: null,   // owned by workspace-view.js
 };
 
 // ═══════════════════════════════════════════════════════════

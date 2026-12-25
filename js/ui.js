@@ -15,13 +15,18 @@
     if (el) el.checked = !!checked;
   }
 
+  function formatJointField(joint, field) {
+    var isLimit = field === 'minTheta' || field === 'maxTheta';
+    return isLimit ? String(parseFloat(joint[field].toFixed(3))) : joint[field].toFixed(3);
+  }
+
   function syncJointEditorInputs(i) {
     var joint = state.joints[i];
     if (!joint) return;
     ['a', 'alpha', 'd', 'theta', 'minTheta', 'maxTheta'].forEach(function(field) {
       var inp = document.querySelector('.dh-input[data-joint="' + i + '"][data-field="' + field + '"]');
       if (!inp || document.activeElement === inp) return;
-      inp.value = joint[field].toFixed(field === 'minTheta' || field === 'maxTheta' ? 0 : 3);
+      inp.value = formatJointField(joint, field);
     });
   }
 
@@ -31,8 +36,7 @@
     setControlValue('visThick', state.settings.thickness);
     setControlValue('visAxis', state.settings.axisLen);
     setControlValue('visFrame', state.settings.frameThick);
-    setControlValue('wsRes', state.settings.wsResolution);
-    setControlValue('wsDotSize', state.settings.wsDotSize);
+    setControlValue('wsDetail', state.settings.wsDetail);
     setControlValue('wsOpacity', state.settings.wsOpacity);
 
     setControlChecked('chkGrid', state.settings.showGrid);
@@ -40,42 +44,48 @@
     setControlChecked('chkVertGrid', state.settings.showVertGrids);
     setControlChecked('chkClaw', state.settings.showClaw);
     setControlChecked('chkWorkspace', state.settings.showWorkspace);
-    setControlChecked('chkLayered', state.wsLayered);
+    setControlChecked('chkWsSide', state.settings.wsSide);
+    setControlChecked('chkWsLevel', state.settings.wsLevel);
+    setControlChecked('chkWsShell', state.settings.wsShell);
+    setControlChecked('chkWsFloor', state.settings.wsAboveFloor);
+    syncWorkspaceMode();
 
     var wsControlsEl = document.getElementById('wsControls');
-    var wsLayerControlsEl = document.getElementById('wsLayerControls');
     if (wsControlsEl) wsControlsEl.classList.toggle('hidden', !state.settings.showWorkspace);
-    if (wsLayerControlsEl) wsLayerControlsEl.classList.toggle('hidden', !state.wsLayered);
 
     var zoomVal = document.getElementById('visZoomVal');
     var thickVal = document.getElementById('visThickVal');
     var axisVal = document.getElementById('visAxisVal');
     var frameVal = document.getElementById('visFrameVal');
-    var wsResVal = document.getElementById('wsResVal');
-    var wsDotSizeVal = document.getElementById('wsDotSizeVal');
+    var wsDetailVal = document.getElementById('wsDetailVal');
     var wsOpacityVal = document.getElementById('wsOpacityVal');
     if (zoomVal) zoomVal.textContent = state.settings.zoom.toFixed(3);
     if (thickVal) thickVal.textContent = state.settings.thickness.toFixed(3);
     if (axisVal) axisVal.textContent = state.settings.axisLen.toFixed(3);
     if (frameVal) frameVal.textContent = state.settings.frameThick.toFixed(3);
-    if (wsResVal) wsResVal.textContent = String(state.settings.wsResolution);
-    if (wsDotSizeVal) wsDotSizeVal.textContent = state.settings.wsDotSize.toFixed(1);
+    if (wsDetailVal) wsDetailVal.textContent = String(state.settings.wsDetail);
     if (wsOpacityVal) wsOpacityVal.textContent = state.settings.wsOpacity.toFixed(2);
     updateTaskOrientationModeUI();
+  }
+
+  function syncWorkspaceMode() {
+    document.querySelectorAll('[data-ws-mode]').forEach(function(b) {
+      b.classList.toggle('active', b.dataset.wsMode === state.settings.wsMode);
+    });
   }
 
   function getTaskOrientationAxes() {
     if (state.settings.taskOrientationMode === 'world') {
       return [
-        { key: 'roll',  label: 'Roll',  color: '#ff4444', min: -180, max: 180, step: 0.5, unit: '\u00b0', isAngle: true },
-        { key: 'pitch', label: 'Pitch', color: '#44ff44', min: -90,  max: 90,  step: 0.5, unit: '\u00b0', isAngle: true },
-        { key: 'yaw',   label: 'Yaw',   color: '#4488ff', min: -180, max: 180, step: 0.5, unit: '\u00b0', isAngle: true },
+        { key: 'roll',  label: 'Roll',  color: '#ff4444', min: -180, max: 180, step: 0.1, unit: '\u00b0', isAngle: true },
+        { key: 'pitch', label: 'Pitch', color: '#44ff44', min: -90,  max: 90,  step: 0.1, unit: '\u00b0', isAngle: true },
+        { key: 'yaw',   label: 'Yaw',   color: '#4488ff', min: -180, max: 180, step: 0.1, unit: '\u00b0', isAngle: true },
       ];
     }
     return [
-      { key: 'toolX', label: 'Tool X', color: '#ff4444', min: -180, max: 180, step: 0.5, unit: '\u00b0', isAngle: true },
-      { key: 'toolY', label: 'Tool Y', color: '#44ff44', min: -90,  max: 90,  step: 0.5, unit: '\u00b0', isAngle: true },
-      { key: 'toolZ', label: 'Tool Z', color: '#4488ff', min: -180, max: 180, step: 0.5, unit: '\u00b0', isAngle: true },
+      { key: 'toolX', label: 'Tool X', color: '#ff4444', min: -180, max: 180, step: 0.1, unit: '\u00b0', isAngle: true },
+      { key: 'toolY', label: 'Tool Y', color: '#44ff44', min: -90,  max: 90,  step: 0.1, unit: '\u00b0', isAngle: true },
+      { key: 'toolZ', label: 'Tool Z', color: '#4488ff', min: -180, max: 180, step: 0.1, unit: '\u00b0', isAngle: true },
     ];
   }
 
@@ -89,8 +99,8 @@
     var hint = document.getElementById('taskHint');
     if (hint) {
       hint.textContent = mode === 'tool'
-        ? 'Arrow Keys on active slider ±0.1° · Tool X/Y/Z rotate around TCP axes · Task Space uses Damped Least-Squares IK'
-        : 'Arrow Keys on active slider ±0.1° · Roll/Pitch/Yaw use world-frame orientation · Task Space uses Damped Least-Squares IK';
+        ? 'Arrow keys on a slider: ±0.1° or ±1 mm · Tool X/Y/Z rotate around TCP axes · Task Space uses Damped Least-Squares IK'
+        : 'Arrow keys on a slider: ±0.1° or ±1 mm · Roll/Pitch/Yaw use world-frame orientation · Task Space uses Damped Least-Squares IK';
     }
   }
 
@@ -197,6 +207,7 @@
         else readout.textContent = val.toFixed(1) + '\u00b0';
       }
     });
+    DH.updateIKStatus();
   };
 
   // Bug #7 fix: update zoom slider and state when orbit radius changes externally (scroll/pinch)
@@ -219,7 +230,8 @@
     var oriStr = state.joints.length >= 6 ? ' \u00b7 ori ' + (state.ikOriError * DH.RAD2DEG).toFixed(1) + '\u00b0' : '';
     if (state.ikError < 0.001 && state.ikOriError < 0.02) {
       el.classList.add('ok');
-      txt.textContent = 'Converged \u00b7 pos ' + (state.ikError * 1000).toFixed(2) + 'mm' + oriStr;
+      txt.textContent = 'Converged \u00b7 pos ' + (state.ikError * 1000).toFixed(2) + 'mm' + oriStr
+        + (state.ikSwitched ? ' \u00b7 switched arm pose' : '');
     } else if (state.ikError < 0.01) {
       el.classList.add('warn');
       txt.textContent = 'Near \u00b7 pos ' + (state.ikError * 1000).toFixed(1) + 'mm' + oriStr;
@@ -257,18 +269,50 @@
 
   // ── DH Table ──
 
-  function onDHInput(e) {
-    var idx = parseInt(e.target.dataset.joint);
-    var field = e.target.dataset.field;
-    var val = parseFloat(e.target.value);
-    if (isNaN(val)) return;
+  function isLimitField(field) { return field === 'minTheta' || field === 'maxTheta'; }
+
+  function setJointField(idx, field, val) {
     var nextJoint = DH.cloneJoint(state.joints[idx]);
     nextJoint[field] = val;
     state.joints[idx] = DH.normalizeJoint(nextJoint);
     syncJointEditorInputs(idx);
     DH.syncJointUI(idx);
+    if (state.activeTab === 'task') DH.syncTaskFromFK();   // the arm moved, so the target follows it
     app.rebuildArm();
-    app.requestWorkspaceRefresh();
+  }
+
+  // a, alpha, d and theta update live. Limits wait until the number is finished: half-typed
+  // limits ("1" on the way to "150") would push the joint angle or the other limit around.
+  function onDHInput(e) {
+    var val = parseFloat(e.target.value);
+    if (isNaN(val) || isLimitField(e.target.dataset.field)) return;
+    setJointField(parseInt(e.target.dataset.joint), e.target.dataset.field, val);
+  }
+
+  function onDHCommit(e) {
+    var inp = e.target, idx = parseInt(inp.dataset.joint), field = inp.dataset.field;
+    var joint = state.joints[idx], val = parseFloat(inp.value);
+    if (isLimitField(field) && !isNaN(val)) {
+      var isMin = field === 'minTheta', other = isMin ? joint.maxTheta : joint.minTheta;
+      if (isMin ? val > other : val < other) {
+        showDHNote(inp, 'J' + (idx + 1) + ': ' + (isMin ? 'min cannot be above max (' : 'max cannot be below min (')
+          + formatJointField(joint, isMin ? 'maxTheta' : 'minTheta') + '\u00b0). Kept the old value.');
+      } else {
+        setJointField(idx, field, val);
+      }
+    }
+    inp.value = formatJointField(state.joints[idx], field);   // show what the arm really uses
+  }
+
+  var dhNoteTimer = null;
+  function showDHNote(inp, text) {
+    var note = document.getElementById('dhNote');
+    note.textContent = text;
+    note.classList.add('visible');
+    inp.classList.add('invalid');
+    setTimeout(function() { inp.classList.remove('invalid'); }, 1500);
+    clearTimeout(dhNoteTimer);
+    dhNoteTimer = setTimeout(function() { note.classList.remove('visible'); }, 6000);
   }
 
   function buildDHTable() {
@@ -297,10 +341,11 @@
         if (field === 'theta') cls += ' theta';
         if (field === 'minTheta' || field === 'maxTheta') cls += ' limit';
         inp.className = cls;
-        inp.value = j[field].toFixed(field === 'minTheta' || field === 'maxTheta' ? 0 : 3);
+        inp.value = formatJointField(j, field);
         inp.dataset.joint = i;
         inp.dataset.field = field;
         inp.addEventListener('input', onDHInput);
+        inp.addEventListener('change', onDHCommit);
         g.appendChild(inp);
       });
     });
@@ -324,7 +369,7 @@
 
       var slider = document.createElement('input');
       slider.type = 'range';
-      slider.min = j.minTheta; slider.max = j.maxTheta; slider.step = 0.5;
+      slider.min = j.minTheta; slider.max = j.maxTheta; slider.step = 0.1;   // also the arrow-key step
       slider.value = j.theta;
       slider.id = 'slider-' + i;
       slider.style.accentColor = color;
@@ -614,7 +659,7 @@
         btn.classList.add('active');
         document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.remove('active'); });
         document.getElementById('tab-' + tab).classList.add('active');
-        if (tab === 'task') { DH.syncTaskFromFK(); DH.updateIKStatus(); }
+        if (tab === 'task') DH.syncTaskFromFK();
         app.rebuildArm();
       });
     });
@@ -630,17 +675,15 @@
       });
     });
 
-    // TCP Reset
-    document.getElementById('btnTcpReset').addEventListener('click', function() {
-      state.tcp = DH.normalizeTCP(DH.DEFAULT_TCP);
-      ['x','y','z','roll','pitch','yaw'].forEach(function(k) {
-        var el = document.getElementById('tcp-inp-' + k);
-        if (el) el.value = '0';
-      });
-      if (state.activeTab === 'task') { DH.syncTaskFromFK(); app.runIK(); }
-      else app.rebuildArm();
-      app.requestWorkspaceRefresh();
-    });
+    // TCP presets
+    function setTCP(tcp) {
+      state.tcp = DH.normalizeTCP(tcp);
+      buildTCPUI();
+      if (state.activeTab === 'task') DH.syncTaskFromFK();
+      app.rebuildArm();
+    }
+    document.getElementById('btnTcpClaw').addEventListener('click', function() { setTCP(DH.DEFAULT_TCP); });
+    document.getElementById('btnTcpFlange').addEventListener('click', function() { setTCP(DH.FLANGE_TCP); });
 
     // Add / Remove
     document.getElementById('btnAdd').addEventListener('click', function() {
@@ -702,65 +745,43 @@
     document.getElementById('chkWorkspace').addEventListener('change', function() {
       state.settings.showWorkspace = this.checked;
       wsControlsEl.classList.toggle('hidden', !state.settings.showWorkspace);
-      if (state.settings.showWorkspace) {
+      if (state.settings.showWorkspace) app.computeWorkspace();
+      else app.clearWorkspaceData();
+    });
+    document.querySelectorAll('[data-ws-mode]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        state.settings.wsMode = btn.dataset.wsMode;
+        syncWorkspaceMode();
         app.computeWorkspace();
-      } else {
-        app.clearWorkspaceData();
-        state.wsComputeToken++;
-        document.getElementById('wsStatus').style.display = 'none';
-      }
+      });
     });
-    document.getElementById('wsRes').addEventListener('input', function() {
-      state.settings.wsResolution = parseInt(this.value);
-      document.getElementById('wsResVal').textContent = this.value;
+    [['chkWsSide', 'wsSide'], ['chkWsLevel', 'wsLevel'], ['chkWsShell', 'wsShell']].forEach(function(c) {
+      document.getElementById(c[0]).addEventListener('change', function() {
+        state.settings[c[1]] = this.checked;
+        app.refreshWorkspaceDisplay();
+      });
     });
-    document.getElementById('wsDotSize').addEventListener('input', function() {
-      state.settings.wsDotSize = parseFloat(this.value);
-      document.getElementById('wsDotSizeVal').textContent = parseFloat(this.value).toFixed(1);
-      if (state.wsPointsMesh) state.wsPointsMesh.material.size = state.settings.wsDotSize * 0.003;
+    document.getElementById('chkWsFloor').addEventListener('change', function() {
+      state.settings.wsAboveFloor = this.checked;
+      app.computeWorkspace();
+    });
+    document.getElementById('wsDetail').addEventListener('input', function() {
+      state.settings.wsDetail = parseInt(this.value);
+      document.getElementById('wsDetailVal').textContent = this.value;
+      app.computeWorkspace();
     });
     document.getElementById('wsOpacity').addEventListener('input', function() {
       state.settings.wsOpacity = parseFloat(this.value);
       document.getElementById('wsOpacityVal').textContent = parseFloat(this.value).toFixed(2);
-      if (state.wsPointsMesh) state.wsPointsMesh.material.opacity = state.settings.wsOpacity;
-    });
-    document.getElementById('wsComputeBtn').addEventListener('click', function() { app.computeWorkspace(); });
-
-    // Layered view
-    var wsLayerControlsEl = document.getElementById('wsLayerControls');
-    document.getElementById('chkLayered').addEventListener('change', function() {
-      state.wsLayered = this.checked;
-      wsLayerControlsEl.classList.toggle('hidden', !state.wsLayered);
       app.refreshWorkspaceDisplay();
     });
-    document.getElementById('wsRadius').addEventListener('input', function() {
-      document.getElementById('wsRadiusVal').textContent = parseFloat(this.value).toFixed(3) + ' m';
-      if (state.wsLayered && state.wsRawPositions) app.refreshWorkspaceDisplay();
-    });
-    document.getElementById('wsBand').addEventListener('input', function() {
-      document.getElementById('wsBandVal').textContent = parseFloat(this.value).toFixed(3) + ' m';
-      if (state.wsLayered && state.wsRawPositions) app.refreshWorkspaceDisplay();
-    });
+    document.getElementById('wsPin').addEventListener('click', function() { DH.toggleWorkspacePin(); });
 
     // Global active joint reset
     window.addEventListener('mousedown', function(e) {
       if (e.target.tagName !== 'INPUT' && !e.target.closest('#panel')) {
         state.activeJointIndex = null;
         app.rebuildArm();
-      }
-    });
-
-    // Keyboard
-    window.addEventListener('keydown', function(e) {
-      if (state.activeJointIndex !== null && state.activeTab === 'joint') {
-        if (['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(e.key) >= 0) {
-          e.preventDefault();
-          var delta = (e.key === 'ArrowUp' || e.key === 'ArrowRight') ? 0.1 : -0.1;
-          var j = state.joints[state.activeJointIndex];
-          j.theta = Math.max(j.minTheta, Math.min(j.maxTheta, j.theta + delta));
-          DH.syncJointUI(state.activeJointIndex);
-          app.rebuildArm();
-        }
       }
     });
   };

@@ -32,6 +32,12 @@ DH.matPos = function(m) {
   return [e[12], e[13], e[14]];
 };
 
+// 3x4 pose as [r00 r01 r02 x  r10 r11 r12 y  r20 r21 r22 z]
+DH.matToRowMajor = function(m) {
+  var e = m.elements;
+  return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]];
+};
+
 DH.matToEulerZYX = function(m) {
   var e = m.elements;
   var r00 = e[0], r10 = e[1], r20 = e[2];
