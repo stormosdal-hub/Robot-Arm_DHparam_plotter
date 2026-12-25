@@ -14,9 +14,11 @@ DH.JOINT_COLORS = [
 DH.STORAGE_KEY = 'dhSandbox_savedConfig';
 
 // Joint fields:
-//   theta  = joint angle q: what the slider, the limits and a datasheet mean (kept as "theta" so old saves load)
-//   offset = zero offset: the DH theta when the joint reads 0
-//   DH theta = theta + offset, see DH.dhTheta()
+//   type   = 'R' rotates (revolute) or 'P' slides (prismatic); missing means 'R', so old saves load
+//   theta  = joint value q: what the slider, the limits and a datasheet mean. Degrees for R, metres for P
+//   offset = the DH theta when the joint reads 0. For a sliding joint, its fixed DH theta
+//   R: DH theta = offset + q, DH d = d          P: DH theta = offset, DH d = d + q
+//   See DH.dhTheta() and DH.dhD()
 //
 // ABB IRB 120. The limits are ABB's datasheet values, unchanged.
 DH.DEFAULT_JOINTS = [

@@ -27,7 +27,7 @@
     var s = state.settings, e = tcp.elements;
     return {
       fixed: JSON.stringify([
-        state.joints.map(function(j) { return [j.a, j.alpha, j.d, j.offset, j.minTheta, j.maxTheta]; }),
+        state.joints.map(function(j) { return [j.type, j.a, j.alpha, j.d, j.offset, j.minTheta, j.maxTheta]; }),
         state.tcp, s.wsMode, s.wsAboveFloor, s.wsDetail,
       ]),
       rot: s.wsMode === 'any' ? [] : s.wsMode === 'spin' ? [e[8], e[9], e[10]]
@@ -96,7 +96,7 @@
   }
 
   function emptyReason() {
-    return state.settings.wsMode !== 'any' && state.joints.length < 6
+    return state.settings.wsMode !== 'any' && DH.dofCount(state.joints) < 6
       ? 'Too few joints to keep that angle and still move around. Try "Any angle".'
       : 'Nothing reachable here';
   }
@@ -213,6 +213,15 @@
     }
   }
 
+  // Is there a rotating joint around the vertical base axis?
+  function hasTurntable() {
+    var T = DH.fkChain(state.joints);
+    return state.joints.some(function(j, i) {
+      var e = T[i].elements;
+      return !DH.isSliding(j) && j.maxTheta > j.minTheta && Math.abs(e[10]) > 0.999 && Math.hypot(e[12], e[13]) < 0.002;
+    });
+  }
+
   function drawSlices(tcp) {
     var F = ws.field, s = state.settings, p = DH.matPos(tcp); if (!F) return;
     var ext = Math.max(F.stats.radius, ws.pinned ? ws.pinned.stats.radius : 0) * 1.04 || F.reach;
@@ -221,8 +230,12 @@
     if (!isFinite(zlo)) { zlo = 0; zhi = F.reach; }
     var padz = (zhi - zlo) * 0.03;
     if (s.wsSide && F.count) {
-      var r = Math.hypot(p[0], p[1]), az = r > 0.005 ? Math.atan2(p[1], p[0]) : DH.dhTheta(state.joints[0]) * DH.DEG2RAD;
-      drawSlice('side', new THREE.Vector3(0, 0, 0), new THREE.Vector3(Math.cos(az), Math.sin(az), 0),
+      var az = 0, origin = new THREE.Vector3(0, p[1], 0);        // gantry: a plane along X, through the tool
+      if (hasTurntable()) {                                      // otherwise: through the base axis and the tool
+        az = Math.hypot(p[0], p[1]) > 0.005 ? Math.atan2(p[1], p[0]) : DH.dhTheta(state.joints[0]) * DH.DEG2RAD;
+        origin.y = 0;
+      }
+      drawSlice('side', origin, new THREE.Vector3(Math.cos(az), Math.sin(az), 0),
         new THREE.Vector3(0, 0, 1), -ext, ext, zlo - padz, zhi + padz);
     } else dispose('side');
     if (s.wsLevel && F.count) {

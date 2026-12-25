@@ -16,9 +16,12 @@ DH.dhMatrix = function(a, alphaDeg, d, thetaDeg) {
   );
 };
 
-// The angle that goes into the DH matrix: joint angle plus zero offset
+// What goes into the DH matrix. A rotating joint adds its value to theta, a sliding one to d.
 DH.dhTheta = function(joint) {
-  return joint.theta + (joint.offset || 0);
+  return (joint.offset || 0) + (DH.isSliding(joint) ? 0 : joint.theta);
+};
+DH.dhD = function(joint) {
+  return joint.d + (DH.isSliding(joint) ? joint.theta : 0);
 };
 
 DH.fkChain = function(jts) {
@@ -26,7 +29,7 @@ DH.fkChain = function(jts) {
   var T = new THREE.Matrix4().identity();
   for (var i = 0; i < jts.length; i++) {
     var j = jts[i];
-    T.multiply(DH.dhMatrix(j.a, j.alpha, j.d, DH.dhTheta(j)));
+    T.multiply(DH.dhMatrix(j.a, j.alpha, DH.dhD(j), DH.dhTheta(j)));
     out.push(T.clone());
   }
   return out;
@@ -168,5 +171,11 @@ DH.runSelfChecks = function() {
   var endPos = DH.matPos(testChain[testChain.length - 1]);
   if (!approx(endPos[0], 0, 1e-6) || !approx(endPos[1], 0.1, 1e-6) || !approx(endPos[2], 0.2, 1e-6)) {
     warn('FK translation mismatch', endPos);
+  }
+
+  var slideChain = DH.fkChain([{ type: 'P', a: 0.1, alpha: 0, d: 0.2, offset: 90, theta: 0.05 }]);
+  var slidePos = DH.matPos(slideChain[1]);
+  if (!approx(slidePos[0], 0, 1e-6) || !approx(slidePos[1], 0.1, 1e-6) || !approx(slidePos[2], 0.25, 1e-6)) {
+    warn('Sliding joint FK mismatch', slidePos);
   }
 };

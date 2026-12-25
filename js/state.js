@@ -18,16 +18,25 @@ DH.clamp = function(value, min, max) {
   return Math.max(min, Math.min(max, value));
 };
 
+DH.isSliding = function(joint) { return joint.type === 'P'; };
+
+// Joints that can actually move (min = max makes a fixed one)
+DH.dofCount = function(joints) {
+  return joints.filter(function(j) { return j.maxTheta > j.minTheta; }).length;
+};
+
 DH.normalizeJoint = function(joint) {
   var safe = joint || {};
-  var minTheta = DH.numOr(safe.minTheta, -180);
-  var maxTheta = DH.numOr(safe.maxTheta, 180);
+  var sliding = DH.isSliding(safe);
+  var minTheta = DH.numOr(safe.minTheta, sliding ? 0 : -180);
+  var maxTheta = DH.numOr(safe.maxTheta, sliding ? 0.2 : 180);
   if (minTheta > maxTheta) {
     var tmp = minTheta;
     minTheta = maxTheta;
     maxTheta = tmp;
   }
   return {
+    type: sliding ? 'P' : 'R',
     a: DH.numOr(safe.a, 0),
     alpha: DH.numOr(safe.alpha, 0),
     d: DH.numOr(safe.d, 0),
@@ -36,6 +45,7 @@ DH.normalizeJoint = function(joint) {
     minTheta: minTheta,
     maxTheta: maxTheta,
     showFrame: safe.showFrame != null ? !!safe.showFrame : true,
+    other: safe.other || null,                 // q and limits from before the type was switched
   };
 };
 

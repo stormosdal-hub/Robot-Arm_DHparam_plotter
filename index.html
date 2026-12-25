@@ -19,7 +19,10 @@
     <div class="card">
       <div class="card-head"><span class="icon" style="color:#4488ff">◈</span> DH Parameters & Joint Limits</div>
       <div class="dh-grid" id="dhGrid"></div>
-      <div class="dh-key">DH angle θ = q + zero. Sliders and limits use q.</div>
+      <div class="dh-key">
+        <div><b>R</b> rotates: θ = zero + q, in degrees.</div>
+        <div><b class="slides">P</b> slides: q is added to d, in metres. Click a letter to switch.</div>
+      </div>
       <div class="dh-note" id="dhNote" role="status"></div>
       <div class="btn-row">
         <button class="btn btn-add" id="btnAdd">+ Add Joint</button>

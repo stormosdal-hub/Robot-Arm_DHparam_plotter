@@ -8,6 +8,7 @@
   var NEGATIVE_ARC_COLOR = '#00ffff';
   var LIMIT_BLINK_BASE_COLOR = '#ffff00';
   var OFFSET_ARC_COLOR = '#6b5f58';
+  var RAIL_COLOR = '#4d5570';
 
   DH.blinkingArcMaterials = [];
   DH.updateBlinkingArcHighlights = function(timeMs) {
@@ -126,31 +127,51 @@
     DH.grid.visible = showGrid;
 
     // ── Links ──
-    for (var i = 0; i < positions.length - 1; i++) {
-      var p1 = positions[i], p2 = positions[i + 1];
+    var addRod = function(p1, p2, radius, color) {
       var dist = p1.distanceTo(p2);
-      if (dist < 0.001) continue;
+      if (dist < 0.001) return;
       var mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
       var dir = new THREE.Vector3().subVectors(p2, p1).normalize();
       var cyl = new THREE.Mesh(
-        new THREE.CylinderGeometry(thickness, thickness, dist, 16),
-        new THREE.MeshStandardMaterial({ color: '#8a8fb5', roughness: 0.4, metalness: 0.6 })
+        new THREE.CylinderGeometry(radius, radius, dist, 16),
+        new THREE.MeshStandardMaterial({ color: color, roughness: 0.4, metalness: 0.6 })
       );
       cyl.position.copy(mid);
       cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       cyl.castShadow = true;
       DH.armGroup.add(cyl);
+    };
+
+    for (var i = 0; i < positions.length - 1; i++) {
+      if (!DH.isSliding(joints[i])) {
+        addRod(positions[i], positions[i + 1], thickness, '#8a8fb5');
+        continue;
+      }
+      // Sliding joint: a thin rail between its two stops, a slim rod out to the carriage, then the link
+      var axis = new THREE.Vector3().setFromMatrixColumn(transforms[i], 2).normalize();
+      var along = function(dist) { return positions[i].clone().addScaledVector(axis, dist); };
+      var lowStop = along(joints[i].d + joints[i].minTheta), highStop = along(joints[i].d + joints[i].maxTheta);
+      var carriage = along(DH.dhD(joints[i]));
+      addRod(positions[i], carriage, thickness * 0.6, '#c3c8dc');
+      addRod(carriage, positions[i + 1], thickness, '#8a8fb5');
+      addRod(lowStop, highStop, thickness * 0.2, RAIL_COLOR);
+      var lip = axis.clone().multiplyScalar(thickness * 0.12);
+      [lowStop, highStop].forEach(function(p) {
+        addRod(p.clone().sub(lip), p.clone().add(lip), thickness * 1.1, RAIL_COLOR);
+      });
     }
 
     // ── Joint Spheres ──
     for (var i = 0; i < positions.length; i++) {
       var c = DH.JOINT_COLORS[i % DH.JOINT_COLORS.length];
       var r = i === positions.length - 1 ? thickness * 0.8 : thickness * 1.5;
+      var slides = i < joints.length && DH.isSliding(joints[i]);        // a block instead of a ball
       var sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(r, 24, 24),
+        slides ? new THREE.BoxGeometry(r * 1.7, r * 1.7, r * 1.7) : new THREE.SphereGeometry(r, 24, 24),
         new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.5, emissive: c, emissiveIntensity: 0.15 })
       );
       sphere.position.copy(positions[i]);
+      if (slides) sphere.quaternion.setFromRotationMatrix(DH.getRotationMatrix(transforms[i]));
       sphere.castShadow = true;
       DH.armGroup.add(sphere);
     }
@@ -168,8 +189,9 @@
       var showFrame = i < joints.length ? joints[i].showFrame !== false : true;
       var limitState = null;
       if (i < joints.length) {
-        if (Math.abs(joints[i].theta - joints[i].maxTheta) <= 0.05) limitState = 'max';
-        else if (Math.abs(joints[i].theta - joints[i].minTheta) <= 0.05) limitState = 'min';
+        var limitEps = DH.isSliding(joints[i]) ? 0.0005 : 0.05;
+        if (Math.abs(joints[i].theta - joints[i].maxTheta) <= limitEps) limitState = 'max';
+        else if (Math.abs(joints[i].theta - joints[i].minTheta) <= limitEps) limitState = 'min';
       }
       var isJointAtLimit = limitState !== null;
       if (!showFrame) continue;
@@ -225,8 +247,8 @@
       addCone(yDir, '#44ff44', isActiveFrame);
       addCone(zDir, '#4488ff', isActiveFrame);
 
-      // ── Rotation Arc ──
-      // Grey: the zero offset, from the X axis to where the joint reads 0. Coloured: the joint angle from there.
+      // ── Rotation arc, or travel arrow for a sliding joint ──
+      // Grey: from the frame to where the joint reads 0. Coloured: the joint value from there.
       var arcRadius = axisLen * 0.35;
       var arcCenter = origin.clone().add(zDir.clone().multiplyScalar(0.75));
       var arcPoints = function(fromDeg, sweepDeg) {
@@ -241,6 +263,12 @@
         }
         return pts;
       };
+      // Straight version, beside the rod: from and travel in metres along Z
+      var travelPoints = function(from, travel) {
+        var start = origin.clone().addScaledVector(xDir.clone().normalize(), Math.max(arcRadius, thickness * 2)), pts = [];
+        for (var s = 0; s <= 12; s++) pts.push(start.clone().addScaledVector(zDir.clone().normalize(), from + (s / 12) * travel));
+        return pts;
+      };
       var addArcTube = function(pts, radius, material) {
         var curve = new THREE.CatmullRomCurve3(pts);
         DH.armGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length - 1, radius, 8, false), material));
@@ -250,8 +278,13 @@
         addArcTube(arcPoints(0, joints[i].offset), frameThick, new THREE.MeshBasicMaterial({ color: OFFSET_ARC_COLOR }));
       }
 
-      if (i < joints.length && Math.abs(joints[i].theta) > 0.1) {
-        var arcPts = arcPoints(joints[i].offset || 0, joints[i].theta);
+      var isSlide = i < joints.length && DH.isSliding(joints[i]);
+      if (isSlide && Math.abs(joints[i].d) > 0.002) {
+        addArcTube(travelPoints(0, joints[i].d), frameThick, new THREE.MeshBasicMaterial({ color: OFFSET_ARC_COLOR }));
+      }
+
+      if (i < joints.length && Math.abs(joints[i].theta) > (isSlide ? 0.002 : 0.1)) {
+        var arcPts = isSlide ? travelPoints(joints[i].d, joints[i].theta) : arcPoints(joints[i].offset || 0, joints[i].theta);
         var arcColor = joints[i].theta >= 0 ? POSITIVE_ARC_COLOR : NEGATIVE_ARC_COLOR;
         var tubeRadius = isActiveFrame ? (frameThick * 3) : frameThick;
         var arcTubeMaterial = new THREE.MeshBasicMaterial({ color: arcColor });
@@ -402,7 +435,7 @@
     }
 
     // ── EE / TCP Readout ──
-    updatePoseReadout(eeRawDH, tcpDH, joints.length);
+    updatePoseReadout(eeRawDH, tcpDH, DH.dofCount(joints));
 
     app.updateMatricesUI(dhTransforms);
     DH.rebuildTargetMarker();

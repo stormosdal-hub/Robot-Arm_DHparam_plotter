@@ -19,8 +19,16 @@
 
   // Short enough for a narrow column: no trailing zeros
   function formatJointField(joint, field) {
-    var decimals = field === 'a' || field === 'd' ? 5 : field === 'theta' ? 2 : 3;
+    var isMetres = field === 'a' || field === 'd' || (DH.isSliding(joint) && isValueField(field));
+    var decimals = isMetres ? (field === 'theta' ? 4 : 5) : field === 'theta' ? 2 : 3;
     return String(parseFloat(joint[field].toFixed(decimals)));
+  }
+
+  // The fields whose unit depends on the joint type
+  function isValueField(field) { return field === 'theta' || field === 'minTheta' || field === 'maxTheta'; }
+
+  function formatReadout(joint) {
+    return DH.isSliding(joint) ? joint.theta.toFixed(3) + ' m' : joint.theta.toFixed(1) + '\u00b0';
   }
 
   function syncJointEditorInputs(i) {
@@ -178,7 +186,7 @@
     var slider = document.getElementById('slider-' + i);
     if (slider) { slider.min = j.minTheta; slider.max = j.maxTheta; slider.value = j.theta; }
     var readout = document.getElementById('readout-' + i);
-    if (readout) readout.textContent = j.theta.toFixed(1) + '\u00b0';
+    if (readout) readout.textContent = formatReadout(j);
     var inp = document.querySelector('.dh-input.theta[data-joint="' + i + '"]');
     if (inp && document.activeElement !== inp) inp.value = formatJointField(j, 'theta');
   };
@@ -230,7 +238,7 @@
     if (!el) return;
 
     el.className = 'ik-status';
-    var oriStr = state.joints.length >= 6 ? ' \u00b7 ori ' + (state.ikOriError * DH.RAD2DEG).toFixed(1) + '\u00b0' : '';
+    var oriStr = DH.dofCount(state.joints) >= 6 ? ' \u00b7 ori ' + (state.ikOriError * DH.RAD2DEG).toFixed(1) + '\u00b0' : '';
     if (state.ikError < 0.001 && state.ikOriError < 0.02) {
       el.classList.add('ok');
       txt.textContent = 'Converged \u00b7 pos ' + (state.ikError * 1000).toFixed(2) + 'mm' + oriStr
@@ -284,8 +292,8 @@
     app.rebuildArm();
   }
 
-  // a, alpha, d, the zero offset and the joint angle update live. Limits wait until the number is finished: half-typed
-  // limits ("1" on the way to "150") would push the joint angle or the other limit around.
+  // a, alpha, d, the zero offset and the joint value update live. Limits wait until the number is
+  // finished: half-typed limits ("1" on the way to "150") would push the joint angle or the other limit around.
   function onDHInput(e) {
     var val = parseFloat(e.target.value);
     if (isNaN(val) || isLimitField(e.target.dataset.field)) return;
@@ -299,12 +307,27 @@
       var isMin = field === 'minTheta', other = isMin ? joint.maxTheta : joint.minTheta;
       if (isMin ? val > other : val < other) {
         showDHNote(inp, 'J' + (idx + 1) + ': ' + (isMin ? 'min cannot be above max (' : 'max cannot be below min (')
-          + formatJointField(joint, isMin ? 'maxTheta' : 'minTheta') + '\u00b0). Kept the old value.');
+          + formatJointField(joint, isMin ? 'maxTheta' : 'minTheta') + (DH.isSliding(joint) ? ' m' : '\u00b0') + '). Kept the old value.');
       } else {
         setJointField(idx, field, val);
       }
     }
     inp.value = formatJointField(state.joints[idx], field);   // show what the arm really uses
+  }
+
+  // Rotating <-> sliding. Each type keeps its own q and limits, so switching back undoes it.
+  function switchJointType(idx) {
+    var joint = state.joints[idx], before = joint.other || {};
+    var next = DH.cloneJoint(joint);
+    next.type = DH.isSliding(joint) ? 'R' : 'P';
+    next.theta = before.theta; next.minTheta = before.minTheta; next.maxTheta = before.maxTheta;
+    next.other = { theta: joint.theta, minTheta: joint.minTheta, maxTheta: joint.maxTheta };
+    state.joints[idx] = DH.normalizeJoint(next);
+    state.activeJointIndex = null;
+    DH.buildUI();
+    app.rebuildArm();
+    var btn = document.querySelector('.joint-type[data-joint="' + idx + '"]');
+    if (btn) btn.focus();
   }
 
   var dhNoteTimer = null;
@@ -323,13 +346,14 @@
     g.innerHTML = '';
     [
       ['', ''],
+      ['type', 'R rotates, P slides. Click a letter to switch.'],
       ['a', 'Link length (m)'],
       ['\u03b1\u00b0', 'Link twist'],
-      ['d', 'Link offset (m)'],
-      ['zero\u00b0', 'Zero offset: the DH angle \u03b8 when the joint reads 0'],
-      ['q\u00b0', 'Joint angle, as on the slider and in a datasheet. DH angle \u03b8 = q + zero'],
-      ['min\u00b0', 'Lowest joint angle q'],
-      ['max\u00b0', 'Highest joint angle q'],
+      ['d', 'Link offset (m). For a sliding joint, q is added to it'],
+      ['zero\u00b0', 'The DH angle \u03b8 when the joint reads 0. For a sliding joint, its fixed angle'],
+      ['q', 'Joint value, as on the slider and in a datasheet. Degrees for R, metres for P'],
+      ['min', 'Lowest q. Degrees for R, metres for P'],
+      ['max', 'Highest q. Degrees for R, metres for P'],
     ].forEach(function(h) {
       var d = document.createElement('div');
       d.className = 'col-head';
@@ -346,14 +370,26 @@
       label.textContent = 'J' + (i + 1);
       g.appendChild(label);
 
+      var sliding = DH.isSliding(j);
+      var type = document.createElement('button');
+      type.type = 'button';
+      type.className = 'joint-type' + (sliding ? ' slides' : '');
+      type.dataset.joint = i;
+      type.textContent = sliding ? 'P' : 'R';
+      type.title = sliding ? 'Slides. Click to make it rotate.' : 'Rotates. Click to make it slide.';
+      type.setAttribute('aria-label', 'Joint ' + (i + 1) + ': ' + type.title);
+      type.addEventListener('click', function() { switchJointType(i); });
+      g.appendChild(type);
+
       JOINT_FIELDS.forEach(function(field) {
         var inp = document.createElement('input');
         inp.type = 'number';
-        inp.step = field === 'a' || field === 'd' ? '0.01' : '1';
+        inp.step = field === 'a' || field === 'd' || (sliding && isValueField(field)) ? '0.01' : '1';
         var cls = 'dh-input';
         if (field === 'theta') cls += ' theta';
         if (field === 'offset') cls += ' offset';
         if (field === 'minTheta' || field === 'maxTheta') cls += ' limit';
+        if (sliding && isValueField(field)) { cls += ' metres'; inp.title = 'metres'; }
         inp.className = cls;
         inp.value = formatJointField(j, field);
         inp.dataset.joint = i;
@@ -383,7 +419,7 @@
 
       var slider = document.createElement('input');
       slider.type = 'range';
-      slider.min = j.minTheta; slider.max = j.maxTheta; slider.step = 0.1;   // also the arrow-key step
+      slider.min = j.minTheta; slider.max = j.maxTheta; slider.step = DH.isSliding(j) ? 0.001 : 0.1;   // also the arrow-key step
       slider.value = j.theta;
       slider.id = 'slider-' + i;
       slider.style.accentColor = color;
@@ -391,7 +427,7 @@
       var readout = document.createElement('span');
       readout.className = 'readout';
       readout.id = 'readout-' + i;
-      readout.textContent = j.theta.toFixed(1) + '\u00b0';
+      readout.textContent = formatReadout(j);
 
       var frameToggle = document.createElement('label');
       frameToggle.className = 'frame-toggle';
@@ -414,7 +450,7 @@
         return function() {
           var val = parseFloat(this.value);
           state.joints[idx].theta = val;
-          ro.textContent = val.toFixed(1) + '\u00b0';
+          ro.textContent = formatReadout(state.joints[idx]);
           var inp = document.querySelector('.dh-input.theta[data-joint="' + idx + '"]');
           if (inp && document.activeElement !== inp) inp.value = formatJointField(state.joints[idx], 'theta');
           app.rebuildArm();
@@ -645,7 +681,7 @@
     state.joints.forEach(function(j, i) {
       var grid = document.getElementById('matrix-grid-' + i);
       if (!grid) return;
-      var mat = DH.dhMatrix(j.a, j.alpha, j.d, DH.dhTheta(j));
+      var mat = DH.dhMatrix(j.a, j.alpha, DH.dhD(j), DH.dhTheta(j));
       var els = mat.elements;
       var cells = grid.children;
       for (var row = 0; row < 4; row++) {

@@ -16,10 +16,10 @@
   var PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
   function collectJointLimitHits(joints) {
-    var eps = 0.05;
     var hits = [];
     for (var i = 0; i < joints.length; i++) {
       var joint = joints[i];
+      var eps = DH.isSliding(joint) ? 0.0005 : 0.05;
       if (Math.abs(joint.theta - joint.maxTheta) <= eps) {
         hits.push({ jointIndex: i, bound: 'max' });
       } else if (Math.abs(joint.theta - joint.minTheta) <= eps) {
@@ -117,7 +117,7 @@
     if (joints.length === 0) return;
 
     var arm = new DH.wsEngine.Arm(joints, DH.matToRowMajor(DH.getTCPOffsetMatrix()));
-    var mode = joints.length >= 6 ? 'exact' : 'any';       // fewer joints cannot hold a full orientation
+    var mode = DH.dofCount(joints) >= 6 ? 'exact' : 'any';       // fewer joints cannot hold a full orientation
     var m = DH.matToRowMajor(targetMatrix);
     var rot = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
 
@@ -132,7 +132,7 @@
     }
 
     for (var i = 0; i < joints.length; i++) {
-      joints[i].theta = DH.clamp(q[i] * DH.RAD2DEG, joints[i].minTheta, joints[i].maxTheta);
+      joints[i].theta = DH.clamp(q[i] / arm.unit[i], joints[i].minTheta, joints[i].maxTheta);
     }
 
     arm.fk(q);

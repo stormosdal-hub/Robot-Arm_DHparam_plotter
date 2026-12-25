@@ -3,7 +3,8 @@
 //
 //  Fills a 3D grid outward from known-reachable poses. Every cell is
 //  tested with a small IK solve that respects the joint limits and, if
-//  asked, holds the tool orientation. Works for any all-revolute DH arm.
+//  asked, holds the tool orientation. Works for any DH arm with
+//  rotating and sliding joints.
 //  No DOM and no Three.js in here, so it can be tested on its own.
 //  ik.js uses the same Arm solver.
 // ═══════════════════════════════════════════════════════════
@@ -21,15 +22,18 @@
     this.ca = new Float64Array(n); this.sa = new Float64Array(n);
     this.lo = new Float64Array(n); this.hi = new Float64Array(n);
     this.off = new Float64Array(n);          // zero offsets: DH theta = q + off
+    this.slides = new Uint8Array(n);         // 1 = sliding joint: q is metres along d, else radians
+    this.unit = new Float64Array(n);         // joint table value * unit = q
     this.free = new Uint8Array(n);           // range >= 360 deg: limit never blocks
     this.q0 = new Float64Array(n);
     for (var i = 0; i < n; i++) {
       var j = joints[i];
       this.a[i] = j.a; this.d[i] = j.d;
       this.ca[i] = Math.cos(j.alpha * RAD); this.sa[i] = Math.sin(j.alpha * RAD);
-      this.lo[i] = j.minTheta * RAD; this.hi[i] = j.maxTheta * RAD;
-      this.free[i] = this.hi[i] - this.lo[i] >= TWO_PI - 1e-9 ? 1 : 0;
-      this.q0[i] = j.theta * RAD;
+      var slides = this.slides[i] = j.type === 'P' ? 1 : 0, unit = this.unit[i] = slides ? 1 : RAD;
+      this.lo[i] = j.minTheta * unit; this.hi[i] = j.maxTheta * unit;
+      this.free[i] = !slides && this.hi[i] - this.lo[i] >= TWO_PI - 1e-9 ? 1 : 0;
+      this.q0[i] = j.theta * unit;
       this.off[i] = (j.offset || 0) * RAD;
     }
     this.tool = tcpRowMajor;                 // [r00 r01 r02 x  r10 r11 r12 y  r20 r21 r22 z]
@@ -45,7 +49,14 @@
     this.dq = new Float64Array(n);
     this.w = new Uint8Array(n);
     var r = Math.hypot(tcpRowMajor[3], tcpRowMajor[7], tcpRowMajor[11]);
-    for (var k = 0; k < n; k++) r += Math.hypot(this.a[k], k === 0 ? 0 : this.d[k]);
+    for (var k = 0; k < n; k++) {
+      var along = k === 0 ? 0 : Math.abs(this.d[k]);         // the first d only lifts the whole arm
+      if (this.slides[k]) {
+        along = k === 0 ? (this.hi[k] - this.lo[k]) / 2
+                        : Math.max(Math.abs(this.d[k] + this.lo[k]), Math.abs(this.d[k] + this.hi[k]));
+      }
+      r += Math.hypot(this.a[k], along);
+    }
     this.reach = Math.max(r, 0.01);
     this.lever = this.reach * 0.35;          // metres per radian, balances the two error types
     this.damp = 0.02;                        // step caution: higher = smaller, safer steps
@@ -57,7 +68,9 @@
     for (var i = 0; i < this.n; i++) {
       this.z[i*3]=zx; this.z[i*3+1]=zy; this.z[i*3+2]=zz;
       this.o[i*3]=px; this.o[i*3+1]=py; this.o[i*3+2]=pz;
-      var th=q[i]+this.off[i], c=Math.cos(th), s=Math.sin(th), ca=this.ca[i], sa=this.sa[i], a=this.a[i], d=this.d[i];
+      var th=this.off[i], d=this.d[i], ca=this.ca[i], sa=this.sa[i], a=this.a[i];
+      if (this.slides[i]) d+=q[i]; else th+=q[i];
+      var c=Math.cos(th), s=Math.sin(th);
       var nx=xx*c+yx*s, ny=xy*c+yy*s, nz=xz*c+yz*s;          // new X axis
       var mx=yx*c-xx*s, my=yy*c-xy*s, mz=yz*c-xz*s;          // Y before the twist
       px+=nx*a+zx*d; py+=ny*a+zy*d; pz+=nz*a+zz*d;
@@ -128,11 +141,15 @@
       e[0]=ex; e[1]=ey; e[2]=ez; e[3]=L*wx; e[4]=L*wy; e[5]=L*wz;
       for (i=0;i<n;i++) {
         var zx=z[i*3],zy=z[i*3+1],zz=z[i*3+2];
+        w[i]=1;
+        if (this.slides[i]) {                                // moves the tool along its axis, never turns it
+          J[i*6]=zx; J[i*6+1]=zy; J[i*6+2]=zz; J[i*6+3]=J[i*6+4]=J[i*6+5]=0;
+          continue;
+        }
         var rx=p[0]-o[i*3],ry=p[1]-o[i*3+1],rz=p[2]-o[i*3+2];
         J[i*6]=zy*rz-zz*ry; J[i*6+1]=zz*rx-zx*rz; J[i*6+2]=zx*ry-zy*rx;
         var g = mode==='spin' ? zx*R[2]+zy*R[5]+zz*R[8] : 0; // spinning about the tool axis is free
         J[i*6+3]=L*(zx-g*(mode==='spin'?R[2]:0)); J[i*6+4]=L*(zy-g*(mode==='spin'?R[5]:0)); J[i*6+5]=L*(zz-g*(mode==='spin'?R[8]:0));
-        w[i]=1;
       }
       var lam = 1e-6*this.reach*this.reach + this.damp*tot*tot;
       for (var pass=0; pass<=n; pass++) {
@@ -153,7 +170,7 @@
         }
         if (!again) break;
       }
-      var mx=0; for (i=0;i<n;i++) mx=Math.max(mx,Math.abs(dq[i]));
+      var mx=0; for (i=0;i<n;i++) mx=Math.max(mx,Math.abs(dq[i])/(this.slides[i]?this.reach:1));
       var sc = mx>0.6 ? 0.6/mx : 1;
       for (i=0;i<n;i++) {
         q[i]+=dq[i]*sc;
@@ -174,6 +191,50 @@
     return best<0?0:best;
   };
 
+  // Box around every point the TCP can touch at any angle: [xlo,ylo,zlo, xhi,yhi,zhi].
+  // From the best random poses, push one joint at a time as far as it helps.
+  Arm.prototype.bounds = function() {
+    var n=this.n, q=new Float64Array(n), box=[], starts=[], self=this, s, i, a, sg;
+    for (s=0;s<400;s++) {
+      for (i=0;i<n;i++) q[i]=s===0 ? this.q0[i] : this.lo[i]+halton(s+20,PRIMES[i%PRIMES.length])*(this.hi[i]-this.lo[i]);
+      this.fk(q);
+      starts.push({ q:Float64Array.from(q), p:[this.p[0],this.p[1],this.p[2]] });
+    }
+    function push(axis, sign, from) {
+      q.set(from.q); self.fk(q);
+      var best=sign*self.p[axis];
+      for (var round=0; round<60; round++) {
+        for (var i=0;i<n;i++) {
+          if (self.hi[i]<=self.lo[i]) continue;
+          var z=[self.z[i*3],self.z[i*3+1],self.z[i*3+2]];
+          if (self.slides[i]) q[i]=sign*z[axis]>0 ? self.hi[i] : self.lo[i];
+          else {
+            var v=[self.p[0]-self.o[i*3],self.p[1]-self.o[i*3+1],self.p[2]-self.o[i*3+2]];
+            var b=(axis+1)%3, c=(axis+2)%3, dot=z[0]*v[0]+z[1]*v[1]+z[2]*v[2];
+            var A=sign*(v[axis]-z[axis]*dot), B=sign*(z[b]*v[c]-z[c]*v[b]);  // height when turned by t: A cos t + B sin t
+            if (A*A+B*B<1e-16) continue;
+            var t=Math.atan2(B,A), lo=self.lo[i]-q[i], hi=self.hi[i]-q[i];
+            if (t<lo) t+=TWO_PI; else if (t>hi) t-=TWO_PI;
+            if (t<lo||t>hi) t=A*Math.cos(lo)+B*Math.sin(lo) > A*Math.cos(hi)+B*Math.sin(hi) ? lo : hi;
+            q[i]+=t;
+          }
+          self.fk(q);
+        }
+        var now=sign*self.p[axis];
+        if (now-best<1e-6*self.reach) { best=Math.max(best,now); break; }
+        best=now;
+      }
+      return best;
+    }
+    for (sg=-1; sg<=1; sg+=2) for (a=0;a<3;a++) {
+      starts.sort(function(u,v){ return sg*(v.p[a]-u.p[a]); });
+      var top=-Infinity;
+      for (s=0;s<8;s++) top=Math.max(top, push(a,sg,starts[s*s]));           // best few, and some further down the list
+      box.push(sg*top);
+    }
+    return box;
+  };
+
   var PRIMES=[2,3,5,7,11,13,17,19,23,29,31,37];
   function halton(i,b){ var f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b);} return r; }
 
@@ -183,15 +244,17 @@
     var n=arm.n, mode=opts.mode, detail=opts.detail|0, i, k;
     arm.fk(arm.q0);
     var Rt=Float64Array.from(arm.R);
-    var cz=arm.d[0], rad=arm.reach*1.02;
-    var h=2*rad/detail;
-    var zlo=opts.aboveFloor ? Math.max(cz-rad,0) : cz-rad;
+    var box=arm.bounds(), slack=0.02*arm.reach;
+    for (i=0;i<3;i++) { box[i]-=slack; box[i+3]+=slack; }
+    if (opts.aboveFloor) box[2]=Math.max(box[2],0);
+    var h=Math.max(box[3]-box[0], box[4]-box[1], box[5]-box[2])/detail;
     // Cells line up with the current TCP, so arms that only move in a plane still land on a layer.
-    var pad=1;
+    var pad=2;                                                // empty rim, so every surface can close
+    arm.fk(arm.q0);
     function first(t, lo) { return t-h*Math.floor((t-lo)/h+1e-9); }
-    var x0=first(arm.p[0],-rad), y0=first(arm.p[1],-rad), z0=first(arm.p[2],zlo);
-    var nx=Math.floor((rad-x0)/h)+1+2*pad, ny=Math.floor((rad-y0)/h)+1+2*pad;
-    var nz=Math.max(1,Math.floor((cz+rad-z0)/h)+1)+2*pad;
+    var x0=first(arm.p[0],box[0]), y0=first(arm.p[1],box[1]), z0=first(arm.p[2],box[2]);
+    var nx=Math.max(1,Math.floor((box[3]-x0)/h)+1)+2*pad, ny=Math.max(1,Math.floor((box[4]-y0)/h)+1)+2*pad;
+    var nz=Math.max(1,Math.floor((box[5]-z0)/h)+1)+2*pad;
     var ox=x0-h*pad, oy=y0-h*pad, oz=z0-h*pad;
     var N=nx*ny*nz, sy=nx, sz=nx*ny;
     var hit=new Uint8Array(N), Q=new Float32Array(N*n), queue=new Int32Array(N), qh=0, qt=0;
@@ -283,7 +346,7 @@
       for (k=0;k<6;k++) {
         u=v+off[k]; if (hit[u]) continue;
         var dx=k===0?h:k===1?-h:0, dy=k===2?h:k===3?-h:0, dz=k===4?h:k===5?-h:0, t0=0, t1=1;
-        if (opts.aboveFloor && k===5 && iz===pad) { t0=t1=Math.min(1,z0/h); }
+        if (opts.aboveFloor && k===5 && iz===pad && z0<h) { t0=t1=z0/h; }   // the floor is the edge here
         else {
           for (i=0;i<n;i++) qa[i]=Q[v*n+i];
           for (var b=0;b<4;b++) {
@@ -299,7 +362,9 @@
     }
 
     return { f:f, room:room, nx:nx, ny:ny, nz:nz, ox:ox, oy:oy, oz:oz, h:h, count:count,
-             work:work, mode:mode, detail:detail, aboveFloor:!!opts.aboveFloor, reach:arm.reach };
+             work:work, mode:mode, detail:detail,
+             floorLayer: opts.aboveFloor && z0<h ? pad-1 : -1,       // the shell stays open where it rests on the floor
+             aboveFloor:!!opts.aboveFloor, reach:arm.reach };
   }
 
   // Trilinear sample of f (and of room, over reachable corners only)
@@ -321,9 +386,14 @@
   // Distance from (x,y,z) along (dx,dy,dz) to the edge of the reachable region
   function travel(F, x, y, z, dx, dy, dz) {
     var o=[0,0], st=F.h*0.2, t=0, max=F.reach*2.2;
-    if (sample(F,x,y,z,o)[0]<=-0.5) return null;
-    var last=0;
-    while (t<max) { t+=st; if (sample(F,x+dx*t,y+dy*t,z+dz*t,o)[0]<=0) break; last=t; }
+    var before=sample(F,x,y,z,o)[0], last=0;
+    if (before<=-0.5) return null;
+    while (t<max) {
+      t+=st;
+      var now=sample(F,x+dx*t,y+dy*t,z+dz*t,o)[0];
+      if (now<=0) return before>0 ? last+st*before/(before-now) : last;   // where it crosses zero
+      last=t; before=now;
+    }
     return last;
   }
 
@@ -347,7 +417,7 @@
   // Surface nets: one vertex per boundary cell, placed at the mean of its edge crossings
   function surface(F) {
     var nx=F.nx, ny=F.ny, nz=F.nz, sy=nx, sz=nx*ny, f=F.f;
-    var id=new Int32Array(nx*ny*nz).fill(-1), pos=[], idx=[];
+    var id=new Int32Array(nx*ny*nz).fill(-1), pos=[], idx=[], cap=[];       // cap: the face lying on the floor, counted but not drawn
     var E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
     for (var z=0;z<nz-1;z++) for (var y=0;y<ny-1;y++) for (var x=0;x<nx-1;x++) {
       var v=x+y*sy+z*sz, g=[f[v],f[v+1],f[v+sy],f[v+sy+1],f[v+sz],f[v+sz+1],f[v+sz+sy],f[v+sz+sy+1]], m=0;
@@ -367,12 +437,14 @@
       [[1,sy,sz],[sy,sz,1],[sz,1,sy]].forEach(function(ax){
         if ((f[v+ax[0]]>0)===s0) return;
         var A=id[v], B=id[v-ax[1]], C=id[v-ax[1]-ax[2]], D=id[v-ax[2]];
-        if (s0) idx.push(A,B,C,A,C,D); else idx.push(A,C,B,A,D,C);
+        var to=ax[0]===sz && z===F.floorLayer ? cap : idx;
+        if (s0) to.push(A,B,C,A,C,D); else to.push(A,C,B,A,D,C);
       });
     }
     var vol=0;                                                // signed tetrahedra against the origin
-    for (var q=0;q<idx.length;q+=3) {
-      var i0=idx[q]*3,i1=idx[q+1]*3,i2=idx[q+2]*3;
+    var all=idx.concat(cap);
+    for (var q=0;q<all.length;q+=3) {
+      var i0=all[q]*3,i1=all[q+1]*3,i2=all[q+2]*3;
       vol+=pos[i0]*(pos[i1+1]*pos[i2+2]-pos[i1+2]*pos[i2+1])+pos[i0+1]*(pos[i1+2]*pos[i2]-pos[i1]*pos[i2+2])+pos[i0+2]*(pos[i1]*pos[i2+1]-pos[i1+1]*pos[i2]);
     }
     return { positions:new Float32Array(pos), index:new Uint32Array(idx), volume:Math.abs(vol)/6 };
