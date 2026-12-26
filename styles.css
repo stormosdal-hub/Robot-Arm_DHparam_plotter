@@ -41,9 +41,30 @@ body {
 }
 .card-head .icon { font-size: 14px; }
 
+/* ── Robot Arm Picker ── */
+.arm-row { display: flex; gap: 6px; margin-top: 6px; }
+.arm-row select, .arm-row input {
+  flex: 1; min-width: 0; padding: 6px 8px; background: #fffcfb; color: #4a3b32;
+  border: 1px solid #e6c8bc; border-radius: 4px; font-family: inherit; font-size: 12px; outline: none;
+}
+.arm-row select:focus, .arm-row input:focus { border-color: #ff8844; }
+.arm-row .btn { flex: none; padding: 6px 10px; }
+.btn:disabled { opacity: 0.45; cursor: default; background: #fffcfb; }
+.arm-edited {
+  display: none; margin-left: auto; padding: 1px 7px; border-radius: 999px;
+  background: #fbe7cf; color: #8a4b00; font-size: 10px; font-weight: 700;
+}
+.arm-edited.visible { display: inline; }
+.arm-note { display: none; margin-top: 8px; color: #4a3b32; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.arm-note.visible { display: block; }
+.arm-note button {
+  padding: 0; background: none; border: none; color: #1c6f8a; cursor: pointer;
+  font: inherit; font-weight: 700; text-decoration: underline;
+}
+
 /* ── DH Table Grid ── */
 .dh-grid {
-  display: grid; grid-template-columns: 20px 26px repeat(7, minmax(0, 1fr));
+  display: grid; grid-template-columns: 20px 26px minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1.15fr) minmax(0, 0.9fr) minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 4px 4px; align-items: center;
 }
 .dh-grid .col-head {
@@ -95,8 +116,6 @@ body {
   text-transform: uppercase; letter-spacing: 0.5px; transition: all 0.15s;
 }
 .btn-file:hover { background: #fae6dc; }
-.btn-file.save { color: #2ca02c; }
-.btn-file.load { color: #1f77b4; }
 .btn-file.export { color: #9467bd; }
 .btn-file.import { color: #ff7f0e; }
 .btn-file.clear { color: #d62728; }

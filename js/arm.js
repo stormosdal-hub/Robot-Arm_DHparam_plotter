@@ -440,5 +440,6 @@
     app.updateMatricesUI(dhTransforms);
     DH.rebuildTargetMarker();
     DH.updateWorkspace();
+    DH.updateArmPicker();
   };
 })()

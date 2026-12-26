@@ -268,7 +268,7 @@
     if (P) {
       var dv = P.stats.volume > 0 ? 100 * (s.volume / P.stats.volume - 1) : 0, dr = (s.radius - P.stats.radius) * 1000;
       var sgn = function(v, d) { var t = Math.abs(v).toFixed(d); return (parseFloat(t) === 0 ? '\u00b1' : v < 0 ? '\u2212' : '+') + t; };
-      c.textContent = 'Against pinned: ' + sgn(dv, 0) + '% volume \u00b7 ' + sgn(dr, 0) + ' mm radius';
+      c.textContent = 'Against ' + P.armName + ': ' + sgn(dv, 0) + '% volume \u00b7 ' + sgn(dr, 0) + ' mm radius';
     }
     el('wsPin').textContent = P ? 'Unpin' : 'Pin to compare';
   }
@@ -277,6 +277,7 @@
 
   DH.toggleWorkspacePin = function() {
     ws.pinned = ws.pinned ? null : ws.field;
+    if (ws.pinned) ws.pinned.armName = DH.currentArmName();
     if (ws.pinned && !state.settings.wsSide && !state.settings.wsLevel) {     // the pinned outline lives on the slices
       state.settings.wsSide = true; el('chkWsSide').checked = true;
     }

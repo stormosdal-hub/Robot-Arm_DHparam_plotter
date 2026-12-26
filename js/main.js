@@ -26,6 +26,7 @@
   // ── Initialize subsystems ──
   DH.initOrbitControls(DH.renderer.domElement);
   DH.initResize(viewport);
+  DH.restoreView();
   DH.initUIEvents();
   DH.initStorageEvents();
   DH.runSelfChecks();

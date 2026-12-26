@@ -11,7 +11,7 @@ DH.JOINT_COLORS = [
   '#d62728','#1f77b4','#2ca02c','#9467bd','#17becf','#e377c2','#ff7f0e','#8c564b','#bcbd22'
 ];
 
-DH.STORAGE_KEY = 'dhSandbox_savedConfig';
+DH.STORAGE_KEY = 'dhSandbox_savedConfig';   // the old single save, only read now (see storage.js)
 
 // Joint fields:
 //   type   = 'R' rotates (revolute) or 'P' slides (prismatic); missing means 'R', so old saves load

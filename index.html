@@ -15,6 +15,21 @@
       <div class="sub" id="subtitle">Three.js · 6-DOF · Interactive</div>
     </div>
 
+    <!-- Robot arm: presets and saved arms -->
+    <div class="card">
+      <div class="card-head"><span class="icon" style="color:#1c6f8a">◈</span> Robot Arm <span class="arm-edited" id="armEdited">edited</span></div>
+      <div class="arm-row">
+        <select id="armSelect" aria-label="Choose a robot arm"></select>
+        <button class="btn" id="btnArmReload" title="Load this arm again, without your edits">Reload</button>
+      </div>
+      <div class="arm-row">
+        <input type="text" id="armName" maxlength="60" placeholder="Name this arm to save it" aria-label="Arm name" autocomplete="off">
+        <button class="btn btn-add" id="btnArmSave">Save</button>
+        <button class="btn btn-remove" id="btnArmDelete" title="Remove this arm from your saved arms">Delete</button>
+      </div>
+      <div class="arm-note" id="armNote" role="status"><span id="armNoteText"></span> <button id="armUndo">Undo</button></div>
+    </div>
+
     <!-- DH Parameters & Joint Limits -->
     <div class="card">
       <div class="card-head"><span class="icon" style="color:#4488ff">◈</span> DH Parameters & Joint Limits</div>
@@ -29,8 +44,6 @@
         <button class="btn btn-remove" id="btnRemove">− Remove</button>
       </div>
       <div class="btn-row-file">
-        <button class="btn-file save" id="btnSave">💾 Save</button>
-        <button class="btn-file load" id="btnLoad">📂 Load</button>
         <button class="btn-file export" id="btnExport">⬇ Export</button>
         <button class="btn-file import" id="btnImport">⬆ Import</button>
         <button class="btn-file clear" id="btnClear">✕ Clear</button>
@@ -206,6 +219,7 @@
 <!-- Application scripts — loaded in dependency order -->
 <script src="js/constants.js"></script>  <!-- DH namespace + constants       -->
 <script src="js/state.js"></script>      <!-- shared state + app registry    -->
+<script src="js/presets.js"></script>    <!-- built-in robot arms           -->
 <script src="js/math.js"></script>       <!-- DH matrices, FK, Euler angles  -->
 <script src="js/scene.js"></script>      <!-- Three.js scene, camera, orbit  -->
 <script src="js/workspace-engine.js"></script>  <!-- arm solver + reachability    -->
@@ -213,7 +227,7 @@
 <script src="js/arm.js"></script>        <!-- 3D arm visualization           -->
 <script src="js/workspace-view.js"></script>    <!-- workspace slices and shell   -->
 <script src="js/ui.js"></script>         <!-- UI: tables, sliders, settings  -->
-<script src="js/storage.js"></script>    <!-- save / load / export / import  -->
+<script src="js/storage.js"></script>    <!-- arm list, saves, files         -->
 <script src="js/main.js"></script>       <!-- wiring + animation loop        -->
 
 </body>
